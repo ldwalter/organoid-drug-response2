@@ -15,6 +15,7 @@ suppressPackageStartupMessages({
 source("R/logging.R")
 source("R/parse_reader.R")
 source("R/parse_layouts.R")
+source("R/parse_runsheet.R")
 
 OUT_DIR  <- "outputs"
 DB_PATH  <- file.path(OUT_DIR, "organoid.duckdb")
@@ -126,6 +127,71 @@ log_event("layout_parse_complete",
           wells_out = nrow(layouts$wells),
           change_log_entries = nrow(layouts$change_log))
 
+# --- Step 3: registry, annotations and run sheet ----------------------------
+registry <- parse_model_registry()
+log_event("registry_parsed",
+          models_out = nrow(registry),
+          tissues = paste(sort(unique(registry$tissue)), collapse = ","))
+
+annotations <- load_annotations()
+log_event("annotations_loaded",
+          corrections = length(annotations$run_sheet_corrections),
+          plate_conditions = length(annotations$plate_conditions),
+          noted_not_actioned = length(annotations$noted_not_actioned))
+
+# Conditions transcribed from the bench notes. Logged whether or not the
+# pipeline acts on them yet, so the record shows what was known at run time.
+for (cond in annotations$plate_conditions) {
+  log_event("plate_condition_noted",
+            level = "WARN",
+            plate = cond$plate_barcode,
+            condition = cond$condition,
+            detected_from_data = isTRUE(cond$detected_from_data))
+}
+
+run_sheet <- parse_run_sheet(plate_reads = reader$plates,
+                             annotations = annotations,
+                             registry = registry)
+runs <- run_sheet$runs
+
+log_event("run_sheet_parsed",
+          runs_out = nrow(runs),
+          read = sum(runs$status == "read"),
+          discarded = sum(runs$status == "discarded"),
+          date_formats = paste(sort(unique(runs$date_format)), collapse = ","))
+
+# Every change to input data, individually. The brief counts silent fixes
+# against us even when the result is correct (A2).
+for (i in seq_len(nrow(run_sheet$corrections))) {
+  cr <- run_sheet$corrections[i, ]
+  log_event("data_corrected",
+            level = if (cr$reason == "identifier_canonicalized") "INFO" else "WARN",
+            entity = cr$entity,
+            key = cr$entity_key,
+            field = cr$field,
+            from = cr$value_from,
+            to = cr$value_to,
+            reason = cr$reason)
+}
+
+# Registry models with no run in this batch, surfaced so a scientist is not
+# left wondering where a model went.
+unscreened <- setdiff(registry$model_id, runs$model_id[runs$status == "read"])
+for (m in unscreened) {
+  log_event("model_not_screened", model = m,
+            reason = if (m %in% runs$model_id) "only_on_discarded_plate"
+                     else "no_run_in_batch")
+}
+
+# Plates named on the run sheet with no reader data, and vice versa.
+read_barcodes <- unique(reader$plates$plate_barcode)
+for (bc in setdiff(runs$plate_barcode[runs$status == "read"], read_barcodes)) {
+  log_event("run_without_reader_data", level = "ERROR", plate = bc)
+}
+for (bc in setdiff(read_barcodes, runs$plate_barcode)) {
+  log_event("reader_data_without_run", level = "ERROR", plate = bc)
+}
+
 # --- Load -------------------------------------------------------------------
 # The database is rebuilt from scratch each run, so it is a pure function of
 # data/ and the pipeline code (A8).
@@ -218,6 +284,48 @@ invisible(dbExecute(con, "
   )"))
 
 invisible(dbExecute(con, "
+  CREATE TABLE models (
+    model_id          TEXT PRIMARY KEY,
+    tissue            TEXT,
+    diagnosis         TEXT,
+    established_date  DATE,
+    status            TEXT
+  )"))
+
+# One row per plate run. MC384-10239 is here with status 'discarded' rather
+# than omitted: a plate that vanishes between the run sheet and the database
+# is indistinguishable from one the pipeline failed to parse (D12).
+# date_format records how each row's ambiguous dates were read (D7).
+invisible(dbExecute(con, "
+  CREATE TABLE plate_runs (
+    plate_barcode  TEXT PRIMARY KEY,
+    model_id       TEXT NOT NULL REFERENCES models(model_id),
+    layout_id      TEXT NOT NULL REFERENCES layouts(layout_id),
+    seeded_date    DATE,
+    treated_date   DATE,
+    read_date      DATE,
+    operator       TEXT,
+    comments       TEXT,
+    date_format    TEXT,
+    status         TEXT NOT NULL
+  )"))
+
+# Every change the pipeline made to input data, with the evidence behind it.
+# A log file is read once by whoever runs the pipeline; this table answers the
+# scientist who asks six months later why ORG-OV-019 has a screen the run
+# sheet attributes to a model that does not exist (A2, D5).
+invisible(dbExecute(con, "
+  CREATE TABLE corrections (
+    entity      TEXT NOT NULL,
+    entity_key  TEXT NOT NULL,
+    field       TEXT NOT NULL,
+    value_from  TEXT,
+    value_to    TEXT,
+    reason      TEXT NOT NULL,
+    evidence    TEXT
+  )"))
+
+invisible(dbExecute(con, "
   CREATE TABLE pipeline_runs (
     run_at        TIMESTAMP NOT NULL,
     r_version     TEXT      NOT NULL,
@@ -240,6 +348,9 @@ dbAppendTable(con, "layouts",
                                     "direction_note")])
 dbAppendTable(con, "layout_wells", layouts$wells)
 dbAppendTable(con, "layout_change_log", layouts$change_log)
+dbAppendTable(con, "models", registry)
+dbAppendTable(con, "plate_runs", runs)
+dbAppendTable(con, "corrections", run_sheet$corrections)
 
 invisible(dbExecute(con,
   "INSERT INTO pipeline_runs VALUES (now(), ?, ?, ?)",
@@ -252,7 +363,10 @@ loaded <- dbGetQuery(con, "
          (SELECT count(*) FROM plate_reads)     AS plate_reads,
          (SELECT count(*) FROM wells_raw)       AS wells,
          (SELECT count(*) FROM layouts)         AS layouts,
-         (SELECT count(*) FROM layout_wells)    AS layout_wells")
+         (SELECT count(*) FROM layout_wells)    AS layout_wells,
+         (SELECT count(*) FROM models)          AS models,
+         (SELECT count(*) FROM plate_runs)      AS plate_runs,
+         (SELECT count(*) FROM corrections)     AS corrections")
 
 log_event("database_written",
           path = DB_PATH,
@@ -261,10 +375,17 @@ log_event("database_written",
           plate_reads = loaded$plate_reads,
           wells = loaded$wells,
           layouts = loaded$layouts,
-          layout_wells = loaded$layout_wells)
+          layout_wells = loaded$layout_wells,
+          models = loaded$models,
+          plate_runs = loaded$plate_runs,
+          corrections = loaded$corrections)
 
-log_event("pipeline_complete", status = "parsers_only")
+log_event("pipeline_complete",
+          status = "parsers_only",
+          corrections_total = nrow(run_sheet$corrections))
 
 cat("\nParsed", nrow(reader$plates), "plate reads /", nrow(reader$wells),
-    "wells and", nrow(layouts$revisions), "layouts /",
-    nrow(layouts$wells), "layout wells into", DB_PATH, "\n")
+    "wells,", nrow(layouts$revisions), "layouts,", nrow(runs), "runs and",
+    nrow(registry), "models into", DB_PATH, "\n")
+cat("Recorded", nrow(run_sheet$corrections), "data corrections.",
+    "See the corrections table and logs/pipeline.jsonl\n")

@@ -1,0 +1,133 @@
+# Facts transcribed by hand from the free-text experimental record, for the
+# pipeline to act on.
+#
+# Why this file exists (DECISIONS.md D14): data/raw/bench_notes.md is prose
+# written by three people with inconsistent date headers and no controlled
+# vocabulary. Parsing it with rules would be brittle, and parsing it with an
+# LLM would be unauditable and non-deterministic in a pipeline that has to be
+# re-runnable. Transcribing the actionable facts here makes every inference
+# reviewable in the repo and visible in a diff -- which matters, because these
+# entries delete and transform data.
+#
+# Every entry carries its evidence, quoted. An entry with no evidence is a
+# guess wearing a configuration file's clothes.
+#
+# Where the pipeline can detect a condition from the data itself, it does, and
+# the note here is corroboration rather than the trigger (DECISIONS.md A3). As
+# detection improves, this file should shrink.
+
+# Single-record data corrections. Each one changes a value, so each is logged
+# and written to the corrections table.
+run_sheet_corrections:
+  - plate_barcode: MC384-10238
+    field: model_id
+    from: ORG-OV-091
+    to: ORG-OV-019
+    reason: model_not_in_registry
+    evidence: >-
+      bench_notes.md, 3 Nov (EH): "Seeded 10236 (PA-007), 10237 (BR-045) and
+      10238 for Raj. 10238 is the OV-019 line - I think the ID on the run
+      sheet is wrong, please double-check." ORG-OV-091 does not appear in
+      model_registry.csv, whose only ovary line is ORG-OV-019; the two differ
+      by a single digit transposition.
+    # Deliberately a named single-record exception rather than a rule. See
+    # DECISIONS.md D5: nearest-match repair of unknown model IDs would
+    # eventually attach a screen to the wrong patient's model.
+
+# Conditions affecting a whole plate or part of one. These do not change
+# values; they mark data for the QC and normalization steps, which are not
+# built yet. Listed now so the transcription lives with its evidence.
+plate_conditions:
+  - plate_barcode: MC384-10235
+    condition: read_rotated_180
+    detected_from_data: true
+    evidence: >-
+      bench_notes.md, Fri 11/6 (JK): "10235 went into the reader rotated (A1
+      at the back-right corner) - only noticed after the read." Corroborated
+      by the data: control columns are inverted relative to the other two
+      Layout A plates in the same file (columns 1-2 average 5,676 RLU against
+      252,470 in columns 23-24), as is the dose-response direction.
+
+  - plate_barcode: MC384-10234
+    condition: evaporation
+    affected_rows: [P]
+    detected_from_data: true
+    evidence: >-
+      bench_notes.md, Mon 11/2 (JK): "Row P of 10234 looked dry when I checked
+      at 5pm, the plate was on the bottom shelf right next to the fan."
+      Corroborated by the data: row P's vehicle controls read 153,036 and
+      155,714 against a plate mean of 224,156 (about 68%), and its kill
+      controls are suppressed by a similar factor. Row O is NOT affected --
+      its controls are at plate average and its low treatment signal is
+      genuine osimertinib response in an EGFR L858R model (DECISIONS.md D3).
+
+  - plate_barcode: MC384-10236
+    condition: read_before_equilibration
+    applies_to_read: "2026-11-07T10:17:05Z"
+    detected_from_data: true
+    evidence: >-
+      bench_notes.md, Sat 11/7 (RS): "Realised I put 10236 in before the
+      10-min room-temp equilibration, so I re-read it about 30 min later
+      together with 10238." Corroborated by the reader header: chamber
+      temperature 19.4 C on this read against 23.6 C on the re-read, and a
+      left-right gradient in the vehicle controls (column 1 mean 89,805
+      against column 24 mean 157,447).
+
+  - plate_barcode: MC384-10237
+    condition: reagent_dispense_fault
+    detected_from_data: false
+    evidence: >-
+      bench_notes.md, Sat 11/7 (RS): "On 10237 the multichannel was sticking
+      while adding CTG - some wells may have gotten less reagent." Visible in
+      the controls as scattered outliers rather than a gradient (C1 = 323,701
+      and M24 = 334,009 high, D1 = 146,150 low, H24 = 10,661 a kill-control
+      well at roughly twice its neighbours), but which treatment wells are
+      affected is not determinable from the controls alone. There is no
+      re-read of this plate.
+
+  - plate_barcode: MC384-10238
+    condition: contamination_suspected
+    detected_from_data: false
+    resolves_qc: false
+    evidence: >-
+      bench_notes.md, Wed 11/4 (RS): "OV-019 flask looked a bit cloudy before
+      seeding. Possible contamination? Sent a sample for mycoplasma testing;
+      results pending." run_sheet.csv comment for this plate reads "myco
+      pending". The plate passes luminescence QC (Z' = 0.813) because
+      mycoplasma is invisible to it, so results are provisional rather than
+      excluded.
+
+  - plate_barcode: MC384-10239
+    condition: discarded_before_read
+    detected_from_data: true
+    evidence: >-
+      run_sheet.csv comment: "dropped plate during transfer - discarded", and
+      bench_notes.md, Wed 11/4 (RS): "10239 (PA-028) slipped off the cart
+      during transfer. Discarded." The row has no treatment or read date and
+      no reader export contains this barcode, so all three sources agree.
+
+# Entries read and deliberately not acted on, recorded so that "we did not
+# notice" and "we judged it irrelevant" stay distinguishable.
+noted_not_actioned:
+  - note: >-
+      bench_notes.md, Thu 11/5 (JK): "-80 freezer B alarm overnight, temps
+      fine, nothing moved."
+    reason: >-
+      No material moved and temperatures held. Nothing in this batch was
+      stored in freezer B between seeding and read.
+
+  - note: >-
+      bench_notes.md, Mon 11/2 (JK): "Humidity pan in incubator 3 was nearly
+      empty - topped it up."
+    reason: >-
+      Plausibly related to the row P evaporation on MC384-10234, which is
+      handled as its own condition above. No separate action: the effect, if
+      any, is already visible in that plate's controls.
+
+  - note: >-
+      bench_notes.md, 2 Nov (EH): "Seeded 10235 with CR-031 (from the P17
+      flask, the one Raj split 1:6 last week)."
+    reason: >-
+      Passage number is not used by this pipeline, which has no passage field
+      on a run. Recorded because ORG-CR-031 is the model in the Challenge 3
+      discordance, where passage history is central.

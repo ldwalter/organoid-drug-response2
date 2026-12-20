@@ -8,6 +8,79 @@
 
 CANONICAL_CONC_UNIT <- "uM"
 
+# --- Identifiers ------------------------------------------------------------
+#
+# Canonical formats are from docs/data_guide.md:
+#   model    ORG-<2-letter tissue code>-<3 digits>   ORG-LU-014
+#   plate    MC384-<5 digits>                        MC384-10233
+#   layout   LAYOUT-<letter>                         LAYOUT-B
+#
+# These were typed by people. Canonicalization is information-preserving --
+# case, separators and zero-padding only -- and never invents or changes a
+# digit. Identity is checked separately, against the registry: an ID that
+# canonicalizes cleanly but names no known model is rejected, not repaired.
+# See DECISIONS.md D6 and A4.
+
+#' Strip separators and upper-case, leaving only alphanumerics.
+.squash_id <- function(x) {
+  toupper(gsub("[^A-Za-z0-9]", "", trimws(as.character(x))))
+}
+
+#' Canonicalize a plate barcode.
+#'
+#' Handles lower case, a space or no separator at all, and trailing
+#' whitespace: mc384-10234, "MC384 10235", MC38410236, "MC384-10237 ".
+canonicalize_plate_barcode <- function(x) {
+  squashed <- .squash_id(x)
+  m <- regmatches(squashed, regexec("^MC384([0-9]{5})$", squashed))
+
+  vapply(seq_along(squashed), function(i) {
+    if (is.na(squashed[i]) || !nzchar(squashed[i])) return(NA_character_)
+    if (length(m[[i]]) != 2) {
+      stop("Plate barcode does not fit MC384-<5 digits>: '", x[i], "'",
+           call. = FALSE)
+    }
+    paste0("MC384-", m[[i]][2])
+  }, character(1))
+}
+
+#' Canonicalize a model identifier.
+#'
+#' Handles underscores, missing separators and missing zero-padding:
+#' org_lu_22 -> ORG-LU-022, ORG-CR-31 -> ORG-CR-031, ORGPA007 -> ORG-PA-007.
+canonicalize_model_id <- function(x) {
+  squashed <- .squash_id(x)
+  m <- regmatches(squashed, regexec("^ORG([A-Z]{2})([0-9]{1,3})$", squashed))
+
+  vapply(seq_along(squashed), function(i) {
+    if (is.na(squashed[i]) || !nzchar(squashed[i])) return(NA_character_)
+    if (length(m[[i]]) != 3) {
+      stop("Model ID does not fit ORG-<tissue>-<digits>: '", x[i], "'",
+           call. = FALSE)
+    }
+    # Zero-padding is a formatting fix, not a guess: ORG-CR-31 and ORG-CR-031
+    # are the same three-digit number written two ways.
+    sprintf("ORG-%s-%03d", m[[i]][2], as.integer(m[[i]][3]))
+  }, character(1))
+}
+
+#' Canonicalize a layout identifier.
+#'
+#' Handles a bare letter and either case: A, "Layout A", "layout b", LAYOUT-B.
+canonicalize_layout_id <- function(x) {
+  squashed <- .squash_id(x)
+  squashed <- sub("^LAYOUT", "", squashed)
+
+  vapply(seq_along(squashed), function(i) {
+    if (is.na(squashed[i]) || !nzchar(squashed[i])) return(NA_character_)
+    if (!grepl("^[A-Z]$", squashed[i])) {
+      stop("Layout ID does not fit LAYOUT-<letter>: '", x[i], "'",
+           call. = FALSE)
+    }
+    paste0("LAYOUT-", squashed[i])
+  }, character(1))
+}
+
 #' Normalize a unit string.
 #'
 #' The spreadsheet uses three different characters for "micro": the micro sign
