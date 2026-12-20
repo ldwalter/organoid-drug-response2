@@ -56,12 +56,58 @@ only, with Layout B's split controls pooled and plate 10235 un-rotated first.
   ORG-CR-031 in this batch. Three independent signals agree (controls,
   dose-response direction, bench note), which is why I am comfortable
   transforming rather than excluding.
-- **Where it's handled:** rotation detection in the parse/orient step;
-  regression test asserting an un-rotated plate is left untouched and a
-  synthetically rotated one is corrected.
-- **How a scientist can see it:** logged as a correction, written to the
-  corrections table with reason `plate_rotated_180`, and shown as a banner on
-  the plate heatmap view in the app.
+- **Where it's handled:** `R/orient.R`. Detection scores the vehicle-to-kill-
+  control signal ratio under both orientations and takes the better one: 0.02
+  as read against 43.4 rotated for this plate, and 40.5 against 0.02 for its
+  upright neighbours. The ratio uses only control wells, so it does not depend
+  on any compound being active — a plate of entirely inactive drugs still
+  orients correctly. Tested on constructed plates whose orientation is known
+  by construction, as well as on the real batch.
+- **How a scientist can see it:** `plate_orientation` records the orientation,
+  both ratios and the evidence string; `reader_well` is kept alongside the
+  corrected `well`, so a value can still be traced back to its position in the
+  raw file.
+- **Limitation found while implementing this (see D15):** the detector works
+  for Layout A only. Layout B's control design is symmetric under rotation, so
+  a rotated Layout B plate is not detectable this way.
+
+### D15: Layout B's balanced controls make orientation undetectable
+
+- **What I observed:** running the orientation detector (D1) over the whole
+  batch, the three Layout B plates score **identically** under both
+  orientations — 41.1 against 41.1 on MC384-10236, 43.6 against 43.6 on
+  MC384-10237. Layout A plates separate cleanly (40.5 against 0.02). The cause
+  is in the layout itself: Layout B puts vehicle wells in 1A–1H and 24I–24P
+  and kill controls in 1I–1P and 24A–24H, which maps exactly onto itself
+  under a 180° rotation. Vehicle wells become vehicle wells. Its media-only
+  columns 12 and 13 are symmetric too. So the control geometry carries no
+  orientation information at all.
+- **Options I considered:** (a) let the tie-break stand, since `which.max`
+  returns the first maximum and "as read" is the common case; (b) infer
+  orientation from dose-response direction instead; (c) report the
+  orientation as unverified and say so.
+- **What I chose and why:** (c). Option (a) is the dangerous one — it returns
+  a confident-looking answer to a question the data cannot answer, and nothing
+  downstream could tell the difference. Option (b) needs a compound to be
+  active, which fails on exactly the inactive-compound plates where a reader
+  has no other clue, and would make orientation depend on the biology we are
+  trying to measure. So a rotation-symmetric layout is reported with
+  `verifiable = FALSE`, the plate is taken as read, and the reason is recorded
+  per plate. A transcribed bench note can override orientation **only** where
+  detection is blind; where the controls speak clearly and a note contradicts
+  them, the pipeline stops rather than letting prose overrule a measurement.
+- **Where it's handled:** `R/orient.R`, `ORIENTATION_TIE_TOLERANCE`. Two tests
+  pin the blind spot deliberately: one asserts a genuinely rotated Layout B
+  plate is **not** detected, so this cannot later be mistaken for working
+  detection.
+- **How a scientist can see it:** `plate_orientation.verifiable` is false for
+  all four Layout B reads, with the evidence string naming the symmetry.
+- **What I'd tell the lab:** this is cheap to fix in the layout rather than in
+  code. Moving one control well, or reserving a single corner well as an
+  orientation marker, breaks the symmetry and makes every future Layout B
+  plate checkable. The balanced design is worth keeping — it is why the cold
+  plate's gradient showed up as inflated control CV in D2 — so the fix should
+  preserve the balance and add an asymmetry, not undo it.
 
 ### D2: Plate MC384-10236 was read twice; the first read is discarded
 
@@ -576,6 +622,7 @@ only, with Layout B's split controls pooled and plate 10235 un-rotated first.
 | Plate 10237's treatment wells are untested for dispense error | MC384-10237, all treatment columns | Possibly — only the control wells were examined; the same fault could affect treatment wells invisibly | Fit per-replicate residuals and flag wells deviating from their concentration group beyond a threshold. Did not do this because a threshold tuned on one plate is not a rule |
 | Registry `Status` column is undocumented | `model_registry.csv` | No — all eight models are `Active` | Confirm whether a retired model should block new runs. Currently ignored |
 | Two registry models never appear in results | ORG-CR-013 (never screened), ORG-PA-028 (only on discarded MC384-10239) | No | Expected, but worth surfacing in the app so a scientist isn't left wondering where a model went |
+| A rotated Layout B plate cannot be detected (D15) | `R/orient.R`; affects MC384-10236, 10237, 10238 | Not in this batch — no Layout B plate is known to be rotated, and the one rotated plate is Layout A | The layout's controls are rotation-symmetric, so no code change can recover the information. Ask the lab to break the symmetry with an orientation marker well. Until then every Layout B read is reported `verifiable = false` rather than assumed correct |
 | Operator initials are not validated | `run_sheet.csv` (`JK`, `EH`, `RS`) vs reader `Operator:` (`jkim`, `rsingh`) | No | Two identifier systems for the same people, with no mapping table. EH never appears as a reader operator. Build an operators table and reconcile |
 
 ---
