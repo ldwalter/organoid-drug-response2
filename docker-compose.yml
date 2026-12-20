@@ -1,0 +1,38 @@
+# All four services share one image and differ only in their command.
+# Naming the image explicitly means `docker compose build` builds it once
+# rather than once per service.
+
+x-r: &r
+  build:
+    context: .
+  image: organoid-dr:local
+  working_dir: /work
+  volumes:
+    # data/ is mounted read-only: the pipeline must never modify the packet,
+    # and the submission is checked against data/MANIFEST.sha256.
+    - ./data:/work/data:ro
+    - ./outputs:/work/outputs
+    - ./logs:/work/logs
+
+services:
+  # raw files -> curated tables -> DuckDB at outputs/organoid.duckdb
+  pipeline:
+    <<: *r
+    command: ["Rscript", "pipeline/run_pipeline.R"]
+
+  # Challenge 2 queries -> outputs/sql/q<N>.csv
+  sql:
+    <<: *r
+    command: ["Rscript", "sql/run_sql.R"]
+
+  # full test suite
+  tests:
+    <<: *r
+    command: ["Rscript", "tests/testthat.R"]
+
+  # technician-facing app at http://localhost:8080
+  app:
+    <<: *r
+    command: ["Rscript", "app/run_app.R"]
+    ports:
+      - "8080:8080"

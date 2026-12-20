@@ -441,16 +441,50 @@ only, with Layout B's split controls pooled and plate 10235 un-rotated first.
 
 ### A1: R, with Shiny for the app
 
-- **Decision:** R for the pipeline, `drc` for curve fitting, DuckDB via the
-  `duckdb` R package, `testthat` for tests, Shiny plus `ggplot2` and `DT` for
-  the app.
+- **Decision:** R for the pipeline, DuckDB via the `duckdb` R package,
+  `testthat` for tests, Shiny plus `ggplot2` and `DT` for the app, and
+  **`minpack.lm` rather than `drc`** for curve fitting.
 - **Why:** it is the stack I can explain and modify under questioning, which
-  the AI policy asks for directly. `drc` is the standard dose-response package
-  in the field, so its four-parameter log-logistic parameterization is
-  defensible rather than hand-rolled.
-- **Trade-offs:** R package installation in Docker is slower than Python's and
-  needs care to build on both arm64 and amd64; mitigated by installing from
-  prebuilt binaries and pinning a dated snapshot.
+  the AI policy asks for directly.
+- **Why not `drc`:** `drc` is the usual dose-response package in this field and
+  was my first choice, but it imports `car`, which imports `lme4`, which is a
+  large `RcppEigen` compile. The evaluation runs on Apple Silicon, where the
+  package snapshot has no prebuilt arm64 binaries and everything builds from
+  source, so that dependency chain is a long compile for convenience I do not
+  need. `minpack.lm` depends only on `stats` and gives Levenberg–Marquardt
+  fitting, which is better behaved than base `nls()` on the flat curves this
+  dataset contains. The four-parameter log-logistic model is then written out
+  explicitly — `bottom + (top - bottom) / (1 + (conc / ic50)^hill)` — which I
+  would have had to be able to explain under `drc` anyway.
+- **Trade-offs:** `drc` would have supplied `ED()` and confidence intervals on
+  IC50 for free; with `minpack.lm` those are mine to write, and replicate-level
+  uncertainty is listed under future work. I also lose the signal that comes
+  from using a package reviewers recognize. Verified by a test that recovers a
+  known IC50, Hill slope and top from a noiseless sigmoid using deliberately
+  wrong start values (`tests/testthat/test-environment.R`).
+
+### A8: One image, four commands, read-only data
+
+- **Decision:** a single Docker image shared by all four compose services,
+  which differ only in their command. `data/` is mounted **read-only**;
+  `outputs/` and `logs/` are mounted read-write; source is copied into the
+  image rather than mounted.
+- **Why:** the read-only mount makes "never modify the packet" a property of
+  the container rather than a rule the code has to remember, and the
+  submission is checked with `shasum -c data/MANIFEST.sha256`. One image means
+  `docker compose build` builds once instead of four times, and copying source
+  in means the image runs standalone rather than depending on a bind mount
+  that only exists on my machine.
+- **Trade-offs:** a read-only `data/` forces `read_only = TRUE` on the
+  Challenge 2 connection, since DuckDB otherwise tries to create a
+  write-ahead log beside the database file — a real failure I would rather hit
+  here than during evaluation. Copying source means a code change needs a
+  rebuild, which the layer ordering keeps cheap: the package layer is above the
+  `COPY`, so only the final layer is invalidated.
+- **Note:** the pipeline drops and rebuilds `outputs/organoid.duckdb` on every
+  run, so the database is a pure function of `data/` plus `annotations.yml`
+  (D14) and the re-runnability the brief asks for is structural rather than
+  something a reader has to verify.
 
 ### A2: Corrections are data, not side effects
 

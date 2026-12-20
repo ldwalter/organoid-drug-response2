@@ -1,0 +1,12 @@
+.git
+.gitignore
+data
+outputs
+logs
+docs
+templates
+*.Rproj
+.Rproj.user
+.Rhistory
+.RData
+README.html
