@@ -14,6 +14,7 @@ suppressPackageStartupMessages({
 
 source("R/logging.R")
 source("R/parse_reader.R")
+source("R/parse_layouts.R")
 
 OUT_DIR  <- "outputs"
 DB_PATH  <- file.path(OUT_DIR, "organoid.duckdb")
@@ -92,6 +93,39 @@ for (barcode in names(read_counts[read_counts > 1])) {
             chamber_temps = paste(reads$chamber_temp_c, collapse = ","))
 }
 
+# --- Step 2: parse plate layouts --------------------------------------------
+layouts <- parse_layouts()
+
+for (lay in unique(layouts$wells$layout_id)) {
+  one <- layouts$wells[layouts$wells$layout_id == lay, ]
+  rev <- layouts$revisions[layouts$revisions$layout_id == lay, ]
+  log_event("layout_parsed",
+            layout = lay,
+            revision = rev$revision,
+            revised_on = format(rev$revised_on),
+            wells_out = nrow(one),
+            n_points = unname(layouts$n_points[lay]),
+            compounds = length(unique(stats::na.omit(one$compound))),
+            treatment_wells = sum(one$well_type == "treatment"),
+            control_wells = sum(one$well_type %in% c("vehicle", "positive_control")),
+            media_wells = sum(one$well_type == "media_only"))
+}
+
+# Compounds screened under more than one layout. Worth logging because the
+# alias table is what makes them comparable: 5-FU and 5-Fluorouracil are the
+# same drug written two ways (D11), and a change there silently splits or
+# merges results.
+shared <- table(unique(layouts$wells[, c("layout_id", "compound")])$compound)
+for (cmpd in names(shared[shared > 1])) {
+  log_event("compound_in_multiple_layouts", compound = cmpd,
+            n_layouts = unname(shared[cmpd]))
+}
+
+log_event("layout_parse_complete",
+          layouts_out = nrow(layouts$revisions),
+          wells_out = nrow(layouts$wells),
+          change_log_entries = nrow(layouts$change_log))
+
 # --- Load -------------------------------------------------------------------
 # The database is rebuilt from scratch each run, so it is a pure function of
 # data/ and the pipeline code (A8).
@@ -147,6 +181,43 @@ invisible(dbExecute(con, "
   )"))
 
 invisible(dbExecute(con, "
+  CREATE TABLE layouts (
+    layout_id       TEXT PRIMARY KEY,
+    revision        INTEGER,
+    revised_on      DATE,
+    revision_note   TEXT,
+    n_points        INTEGER,
+    direction_note  TEXT
+  )"))
+
+# One row per well per layout: what a well contains and at what concentration,
+# before any plate is matched to it. conc_um is NULL for vehicle wells, whose
+# 0.1 % v/v is not a molar concentration (D11), and for media-only wells.
+invisible(dbExecute(con, "
+  CREATE TABLE layout_wells (
+    layout_id   TEXT    NOT NULL REFERENCES layouts(layout_id),
+    well        TEXT    NOT NULL,
+    well_row    TEXT    NOT NULL,
+    well_col    INTEGER NOT NULL,
+    well_type   TEXT    NOT NULL,
+    compound    TEXT,
+    conc_raw    DOUBLE,
+    unit_raw    TEXT,
+    conc_um     DOUBLE,
+    block       INTEGER,
+    dose_rank   INTEGER,
+    dilution    DOUBLE,
+    PRIMARY KEY (layout_id, well)
+  )"))
+
+invisible(dbExecute(con, "
+  CREATE TABLE layout_change_log (
+    changed_on  DATE,
+    changed_by  TEXT,
+    change      TEXT
+  )"))
+
+invisible(dbExecute(con, "
   CREATE TABLE pipeline_runs (
     run_at        TIMESTAMP NOT NULL,
     r_version     TEXT      NOT NULL,
@@ -163,6 +234,13 @@ dbAppendTable(con, "plate_reads",
 dbAppendTable(con, "wells_raw",
               reader$wells[, c("plate_barcode", "read_time", "well", "well_row",
                                "well_col", "rlu", "token", "source_file")])
+dbAppendTable(con, "layouts",
+              layouts$revisions[, c("layout_id", "revision", "revised_on",
+                                    "revision_note", "n_points",
+                                    "direction_note")])
+dbAppendTable(con, "layout_wells", layouts$wells)
+dbAppendTable(con, "layout_change_log", layouts$change_log)
+
 invisible(dbExecute(con,
   "INSERT INTO pipeline_runs VALUES (now(), ?, ?, ?)",
   list(R.version.string, length(raw_files), nrow(reader$wells))))
@@ -172,16 +250,21 @@ invisible(dbExecute(con,
 loaded <- dbGetQuery(con, "
   SELECT (SELECT count(*) FROM reader_sessions) AS sessions,
          (SELECT count(*) FROM plate_reads)     AS plate_reads,
-         (SELECT count(*) FROM wells_raw)       AS wells")
+         (SELECT count(*) FROM wells_raw)       AS wells,
+         (SELECT count(*) FROM layouts)         AS layouts,
+         (SELECT count(*) FROM layout_wells)    AS layout_wells")
 
 log_event("database_written",
           path = DB_PATH,
           tables = paste(sort(dbListTables(con)), collapse = ","),
           sessions = loaded$sessions,
           plate_reads = loaded$plate_reads,
-          wells = loaded$wells)
+          wells = loaded$wells,
+          layouts = loaded$layouts,
+          layout_wells = loaded$layout_wells)
 
-log_event("pipeline_complete", status = "reader_parse_only")
+log_event("pipeline_complete", status = "parsers_only")
 
-cat("\nParsed", nrow(reader$plates), "plate reads /",
-    nrow(reader$wells), "wells into", DB_PATH, "\n")
+cat("\nParsed", nrow(reader$plates), "plate reads /", nrow(reader$wells),
+    "wells and", nrow(layouts$revisions), "layouts /",
+    nrow(layouts$wells), "layout wells into", DB_PATH, "\n")

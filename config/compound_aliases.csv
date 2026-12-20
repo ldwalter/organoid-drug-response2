@@ -1,0 +1,37 @@
+alias,canonical_name,well_type,note
+DMSO,DMSO,vehicle,Vehicle control; concentration is % v/v and not molar
+DMSO (vehicle),DMSO,vehicle,As written in the controls table
+STS,Staurosporine,positive_control,Plate-map code
+Staurosporine,Staurosporine,positive_control,
+Staurosporine (kill control),Staurosporine,positive_control,As written in Layout A controls table
+media,,media_only,No cells; Layout B background wells only
+Media only (no cells),,media_only,As written in Layout B controls table
+TRA,Trametinib,treatment,Plate-map code
+Trametinib,Trametinib,treatment,
+Trametinb,Trametinib,treatment,Misspelled in the Layout A treatments table
+SOT,Sotorasib,treatment,Plate-map code
+Sotorasib,Sotorasib,treatment,
+GEM,Gemcitabine,treatment,Plate-map code
+Gemcitabine,Gemcitabine,treatment,
+OXA,Oxaliplatin,treatment,Plate-map code
+Oxaliplatin,Oxaliplatin,treatment,
+5FU,Fluorouracil,treatment,Plate-map code
+5-FU,Fluorouracil,treatment,Layout A spelling
+5-Fluorouracil,Fluorouracil,treatment,Layout B spelling; same compound as 5-FU
+PTX,Paclitaxel,treatment,Plate-map code
+Paclitaxel,Paclitaxel,treatment,
+OLA,Olaparib,treatment,Plate-map code
+Olaparib,Olaparib,treatment,
+OSI,Osimertinib,treatment,Plate-map code
+osimertinib,Osimertinib,treatment,Lower-cased in the Layout A treatments table
+Osimertinib,Osimertinib,treatment,
+CIS,Cisplatin,treatment,Plate-map code
+Cisplatin,Cisplatin,treatment,
+SN38,SN-38,treatment,Plate-map code and Layout B spelling
+SN-38,SN-38,treatment,
+ALP,Alpelisib,treatment,Plate-map code
+Alpelisib,Alpelisib,treatment,
+PAL,Palbociclib,treatment,Plate-map code
+Palbociclib,Palbociclib,treatment,
+DOC,Docetaxel,treatment,Plate-map code
+Docetaxel,Docetaxel,treatment,
