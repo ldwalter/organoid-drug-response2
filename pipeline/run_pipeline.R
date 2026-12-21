@@ -1,10 +1,11 @@
 #!/usr/bin/env Rscript
 # Pipeline entrypoint: raw files -> curated tables -> DuckDB.
 #
-# Implemented so far: parse the reader exports into raw well-level tables.
-# Still to come: layouts, run sheet, registry, bench-note annotations,
-# identifier canonicalization, rotation correction, normalization, QC and
-# curve fitting. See DECISIONS.md.
+# Implemented so far: reader exports, plate layouts, run sheet, registry and
+# bench-note annotations parsed into curated tables; plate orientation
+# detected and corrected; plate QC; duplicate reads resolved; normalization to
+# percent viability.
+# Still to come: 4PL curve fitting (IC50, Emax, AUC). See DECISIONS.md.
 
 suppressPackageStartupMessages({
   library(DBI)
@@ -16,6 +17,9 @@ source("R/logging.R")
 source("R/parse_reader.R")
 source("R/parse_layouts.R")
 source("R/parse_runsheet.R")
+source("R/orient.R")
+source("R/qc.R")
+source("R/normalize.R")
 
 OUT_DIR  <- "outputs"
 DB_PATH  <- file.path(OUT_DIR, "organoid.duckdb")
@@ -192,6 +196,108 @@ for (bc in setdiff(read_barcodes, runs$plate_barcode)) {
   log_event("reader_data_without_run", level = "ERROR", plate = bc)
 }
 
+# --- Step 4: orientation, QC, duplicate reads, normalization ----------------
+
+orientation_overrides <- orientation_overrides_from_annotations(annotations)
+oriented <- orient_and_join(reader$wells, runs, layouts$wells,
+                            orientation_overrides)
+
+for (i in seq_len(nrow(oriented$orientations))) {
+  o <- oriented$orientations[i, ]
+  # A rotated plate is a correction to the data, so it is logged at WARN and
+  # written to the corrections table alongside the identifier fixes.
+  # An unverifiable orientation is logged too: silence would imply it was
+  # checked (D15).
+  log_event(
+    if (o$orientation != "identity") "plate_orientation_corrected"
+    else if (!o$verifiable) "plate_orientation_unverifiable"
+    else "plate_orientation_confirmed",
+    level = if (o$orientation != "identity" || !o$verifiable) "WARN" else "INFO",
+    plate = o$plate_barcode, read_time = format(o$read_time),
+    layout = o$layout_id, orientation = o$orientation,
+    verifiable = o$verifiable, source = o$source, evidence = o$evidence)
+}
+
+orientation_corrections <- do.call(rbind, lapply(
+  split(oriented$orientations, seq_len(nrow(oriented$orientations))),
+  function(o) {
+    if (o$orientation == "identity") return(NULL)
+    data.frame(entity = "plate_read", entity_key = o$plate_barcode,
+               field = "orientation", value_from = "identity",
+               value_to = o$orientation,
+               reason = "plate_read_rotated_180", evidence = o$evidence,
+               stringsAsFactors = FALSE)
+  }))
+
+qc <- resolve_duplicate_reads(qc_all_reads(oriented$wells))
+
+for (i in seq_len(nrow(qc))) {
+  q <- qc[i, ]
+  log_event("plate_qc",
+            level = if (!q$qc_pass) "WARN" else "INFO",
+            plate = q$plate_barcode, read_time = format(q$read_time),
+            z_prime = round(q$z_prime, 4), qc_pass = q$qc_pass,
+            qc_reason = q$qc_reason,
+            neg_cv = round(q$neg_cv, 4), pos_cv = round(q$pos_cv, 4),
+            signal_window = round(q$signal_window, 1),
+            superseded = q$superseded)
+}
+for (i in which(qc$superseded)) {
+  log_event("plate_read_superseded", level = "WARN",
+            plate = qc$plate_barcode[i], read_time = format(qc$read_time[i]),
+            reason = qc$superseded_reason[i])
+}
+
+# MC384-10237 fails and has no re-read: reported behind a flag, not dropped
+# (D4). Nothing downstream silently filters on qc_pass.
+log_event("qc_summary",
+          reads = nrow(qc),
+          kept = sum(!qc$superseded),
+          superseded = sum(qc$superseded),
+          failing_kept = paste(qc$plate_barcode[!qc$superseded & !qc$qc_pass],
+                               collapse = ","))
+
+artefact_rows <- artefact_rows_from_annotations(annotations)
+wells <- normalize_all(oriented$wells, artefact_rows)
+norm_summary <- normalization_summary(wells)
+
+for (i in seq_len(nrow(norm_summary))) {
+  n <- norm_summary[i, ]
+  log_event("normalized",
+            level = if (n$wells_row_basis > 0) "WARN" else "INFO",
+            plate = n$plate_barcode, read_time = format(n$read_time),
+            wells_plate_basis = n$wells_plate_basis,
+            wells_row_basis = n$wells_row_basis,
+            rows_row_basis = n$rows_row_basis,
+            # + 0 turns IEEE negative zero back into 0, which would otherwise
+            # print as "-0" in the log for every plate.
+            vehicle_pct = round(n$vehicle_pct_mean, 3) + 0,
+            kill_pct = round(n$kill_pct_mean, 3) + 0)
+}
+
+# The two anchors are definitional, so this must hold to rounding. Checking it
+# here means a future change to the reference wells cannot pass unnoticed.
+stopifnot(
+  all(abs(norm_summary$vehicle_pct_mean - 100) < 1e-6),
+  all(abs(norm_summary$kill_pct_mean) < 1e-6)
+)
+
+row_basis_corrections <- do.call(rbind, lapply(
+  split(norm_summary, seq_len(nrow(norm_summary))),
+  function(n) {
+    if (n$wells_row_basis == 0) return(NULL)
+    data.frame(entity = "plate_read", entity_key = n$plate_barcode,
+               field = "norm_basis", value_from = "plate", value_to = "row",
+               reason = "row_normalized_against_own_controls",
+               evidence = sprintf(
+                 "row(s) %s flagged for a spatial artefact; %d wells normalized against their own row's controls",
+                 n$rows_row_basis, n$wells_row_basis),
+               stringsAsFactors = FALSE)
+  }))
+
+all_corrections <- rbind(run_sheet$corrections, orientation_corrections,
+                         row_basis_corrections)
+
 # --- Load -------------------------------------------------------------------
 # The database is rebuilt from scratch each run, so it is a pure function of
 # data/ and the pipeline code (A8).
@@ -325,6 +431,74 @@ invisible(dbExecute(con, "
     evidence    TEXT
   )"))
 
+# How each plate read was oriented, with both candidate ratios kept so the
+# margin is inspectable and the Layout B blind spot is visible rather than
+# inferred from an absence (D1, D15).
+invisible(dbExecute(con, "
+  CREATE TABLE plate_orientation (
+    plate_barcode   TEXT NOT NULL,
+    read_time       TIMESTAMP NOT NULL,
+    layout_id       TEXT NOT NULL REFERENCES layouts(layout_id),
+    orientation     TEXT NOT NULL,
+    verifiable      BOOLEAN NOT NULL,
+    source          TEXT NOT NULL,
+    ratio_identity  DOUBLE,
+    ratio_rot180    DOUBLE,
+    evidence        TEXT,
+    PRIMARY KEY (plate_barcode, read_time)
+  )"))
+
+# QC per read, not per plate: a plate read twice has two verdicts, and the
+# superseded flag records which one analysis uses (D2).
+invisible(dbExecute(con, "
+  CREATE TABLE plate_qc (
+    plate_barcode     TEXT NOT NULL,
+    read_time         TIMESTAMP NOT NULL,
+    z_prime           DOUBLE,
+    qc_pass           BOOLEAN NOT NULL,
+    qc_reason         TEXT,
+    neg_mean          DOUBLE,
+    neg_cv            DOUBLE,
+    neg_n             INTEGER,
+    pos_mean          DOUBLE,
+    pos_cv            DOUBLE,
+    pos_n             INTEGER,
+    signal_window     DOUBLE,
+    wells_excluded    INTEGER,
+    superseded        BOOLEAN NOT NULL,
+    superseded_reason TEXT,
+    PRIMARY KEY (plate_barcode, read_time)
+  )"))
+
+# Well-level results. `well` is the physical well after any orientation
+# correction and `reader_well` the position the instrument reported, so a
+# value can always be traced back to the raw file. `norm_basis` says which
+# control set defined this well's 100% (D3).
+invisible(dbExecute(con, "
+  CREATE TABLE wells_normalized (
+    plate_barcode  TEXT NOT NULL,
+    read_time      TIMESTAMP NOT NULL,
+    well           TEXT NOT NULL,
+    reader_well    TEXT NOT NULL,
+    well_row       TEXT NOT NULL,
+    well_col       INTEGER NOT NULL,
+    layout_id      TEXT NOT NULL REFERENCES layouts(layout_id),
+    well_type      TEXT NOT NULL,
+    compound       TEXT,
+    conc_raw       DOUBLE,
+    unit_raw       TEXT,
+    conc_um        DOUBLE,
+    block          INTEGER,
+    dose_rank      INTEGER,
+    dilution       DOUBLE,
+    rlu            DOUBLE,
+    token          TEXT,
+    viability_pct  DOUBLE,
+    norm_basis     TEXT,
+    orientation    TEXT NOT NULL,
+    PRIMARY KEY (plate_barcode, read_time, well)
+  )"))
+
 invisible(dbExecute(con, "
   CREATE TABLE pipeline_runs (
     run_at        TIMESTAMP NOT NULL,
@@ -350,7 +524,24 @@ dbAppendTable(con, "layout_wells", layouts$wells)
 dbAppendTable(con, "layout_change_log", layouts$change_log)
 dbAppendTable(con, "models", registry)
 dbAppendTable(con, "plate_runs", runs)
-dbAppendTable(con, "corrections", run_sheet$corrections)
+dbAppendTable(con, "corrections", all_corrections)
+dbAppendTable(con, "plate_orientation",
+              oriented$orientations[, c("plate_barcode", "read_time",
+                                        "layout_id", "orientation",
+                                        "verifiable", "source",
+                                        "ratio_identity", "ratio_rot180",
+                                        "evidence")])
+dbAppendTable(con, "plate_qc",
+              qc[, c("plate_barcode", "read_time", "z_prime", "qc_pass",
+                     "qc_reason", "neg_mean", "neg_cv", "neg_n", "pos_mean",
+                     "pos_cv", "pos_n", "signal_window", "wells_excluded",
+                     "superseded", "superseded_reason")])
+dbAppendTable(con, "wells_normalized",
+              wells[, c("plate_barcode", "read_time", "well", "reader_well",
+                        "well_row", "well_col", "layout_id", "well_type",
+                        "compound", "conc_raw", "unit_raw", "conc_um", "block",
+                        "dose_rank", "dilution", "rlu", "token",
+                        "viability_pct", "norm_basis", "orientation")])
 
 invisible(dbExecute(con,
   "INSERT INTO pipeline_runs VALUES (now(), ?, ?, ?)",
@@ -366,7 +557,11 @@ loaded <- dbGetQuery(con, "
          (SELECT count(*) FROM layout_wells)    AS layout_wells,
          (SELECT count(*) FROM models)          AS models,
          (SELECT count(*) FROM plate_runs)      AS plate_runs,
-         (SELECT count(*) FROM corrections)     AS corrections")
+         (SELECT count(*) FROM corrections)     AS corrections,
+         (SELECT count(*) FROM plate_qc)        AS plate_qc,
+         (SELECT count(*) FROM wells_normalized) AS wells_normalized,
+         (SELECT count(*) FROM plate_qc WHERE qc_pass AND NOT superseded)
+           AS reads_kept_passing")
 
 log_event("database_written",
           path = DB_PATH,
@@ -378,14 +573,20 @@ log_event("database_written",
           layout_wells = loaded$layout_wells,
           models = loaded$models,
           plate_runs = loaded$plate_runs,
-          corrections = loaded$corrections)
+          corrections = loaded$corrections,
+          plate_qc = loaded$plate_qc,
+          wells_normalized = loaded$wells_normalized)
 
 log_event("pipeline_complete",
-          status = "parsers_only",
-          corrections_total = nrow(run_sheet$corrections))
+          status = "normalized",
+          corrections_total = nrow(all_corrections),
+          reads_kept_passing = loaded$reads_kept_passing)
 
 cat("\nParsed", nrow(reader$plates), "plate reads /", nrow(reader$wells),
     "wells,", nrow(layouts$revisions), "layouts,", nrow(runs), "runs and",
     nrow(registry), "models into", DB_PATH, "\n")
-cat("Recorded", nrow(run_sheet$corrections), "data corrections.",
+cat("Normalized", loaded$wells_normalized, "wells;",
+    loaded$reads_kept_passing, "of", sum(!qc$superseded),
+    "kept reads pass QC (Z' >=", QC_Z_PRIME_MIN, ")\n")
+cat("Recorded", nrow(all_corrections), "data corrections.",
     "See the corrections table and logs/pipeline.jsonl\n")

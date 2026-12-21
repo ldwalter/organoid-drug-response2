@@ -18,16 +18,22 @@ pipeline.
 
 Z′ computed as `1 - 3(σ_pos + σ_neg) / |μ_neg - μ_pos|` from the control wells
 only, with Layout B's split controls pooled and plate 10235 un-rotated first.
+σ is the sample standard deviation (n−1), R's `sd()` default. Worth stating
+because the choice is visible at these well counts: I first computed this
+table with the population estimator (n) during exploration, which reported Z′
+0.129 rather than 0.100 for the cold read of MC384-10236, where n = 16 per
+control class. No pass/fail verdict changes either way, and the figures here
+are the pipeline's. The pass threshold is Z′ ≥ 0.5, the field's usual cut.
 
 | Read | Plate | Layout | Neg (DMSO) | Neg CV | Pos (STS) | Pos CV | Z′ | |
 |---|---|---|---|---|---|---|---|---|
-| 11-06 14:05 | MC384-10233 | A | 235,130 | 6.5% | 5,804 | 12.1% | 0.792 | pass |
-| 11-06 14:11 | MC384-10234 | A | 224,156 | 9.8% | 5,227 | 13.4% | 0.689 | pass |
-| 11-06 14:16 | MC384-10235 | A (rotated) | 252,470 | 7.0% | 5,817 | 8.9% | 0.778 | pass |
-| 11-07 10:17 | MC384-10236 | B | 123,626 | 27.6% | 3,009 | 29.5% | **0.129** | **fail** |
-| 11-07 10:22 | MC384-10237 | B | 210,096 | 24.6% | 4,817 | 33.7% | **0.221** | **fail** |
-| 11-07 10:50 | MC384-10236 | B | 179,675 | 4.3% | 4,340 | 11.9% | 0.859 | pass |
-| 11-07 10:55 | MC384-10238 | B | 154,353 | 5.9% | 3,567 | 8.0% | 0.813 | pass |
+| 11-06 14:05 | MC384-10233 | A | 235,130 | 6.6% | 5,804 | 12.3% | 0.789 | pass |
+| 11-06 14:11 | MC384-10234 | A | 224,156 | 10.0% | 5,227 | 13.6% | 0.684 | pass |
+| 11-06 14:16 | MC384-10235 | A (rotated) | 252,470 | 7.1% | 5,817 | 9.0% | 0.775 | pass |
+| 11-07 10:17 | MC384-10236 | B | 123,626 | 28.5% | 3,009 | 30.5% | **0.100** | **fail** |
+| 11-07 10:22 | MC384-10237 | B | 210,096 | 25.4% | 4,817 | 34.8% | **0.196** | **fail** |
+| 11-07 10:50 | MC384-10236 | B | 179,675 | 4.5% | 4,340 | 12.3% | 0.854 | pass |
+| 11-07 10:55 | MC384-10238 | B | 154,353 | 6.1% | 3,567 | 8.3% | 0.807 | pass |
 
 ---
 
@@ -51,7 +57,7 @@ only, with Layout B's split controls pooled and plate 10235 un-rotated first.
   `col → 25 − col` is applied, and it is triggered by a check on the control
   wells rather than by the free-text note alone, so the same bug is caught on
   a future plate whose note nobody wrote. The note is corroborating evidence,
-  not the trigger. After rotation the plate gives Z′ = 0.778, so the data
+  not the trigger. After rotation the plate gives Z′ = 0.775, so the data
   itself is sound — discarding it would throw away the only screen of
   ORG-CR-031 in this batch. Three independent signals agree (controls,
   dose-response direction, bench note), which is why I am comfortable
@@ -117,8 +123,8 @@ only, with Layout B's split controls pooled and plate 10235 un-rotated first.
   plate went in before its 10-minute room-temperature equilibration. The
   reader's own header corroborates it: chamber temperature 19.4 °C on the
   first read versus 23.6 °C on the second, against 23.2–24.1 °C for every
-  other plate in the batch. The first read fails QC (Z′ = 0.129, negative
-  control CV 27.6%); the second passes cleanly (Z′ = 0.859, CV 4.3%).
+  other plate in the batch. The first read fails QC (Z′ = 0.100, negative
+  control CV 28.5%); the second passes cleanly (Z′ = 0.854, CV 4.5%).
 - **Options I considered:** (a) keep both and average; (b) keep the latest
   read by timestamp; (c) keep the read with the higher Z′; (d) keep both in
   the database and mark one superseded.
@@ -129,13 +135,13 @@ only, with Layout B's split controls pooled and plate 10235 un-rotated first.
   plate's own control wells, so it generalizes to a future re-read nobody
   wrote down, whereas latest-read-wins is only correct when the re-read
   happened *because* the first was disowned. Both rules pick the 10:50 read
-  here (Z′ 0.859 against 0.129), so the choice changes nothing in this batch
+  here (Z′ 0.854 against 0.100), so the choice changes nothing in this batch
   and only sets behaviour for future data. Both reads are kept in the database
   with the superseded one flagged, so the discard is auditable rather than
   invisible.
-- **Where it's handled:** read-deduplication step keyed on
-  (plate_barcode, read_time), resolved on Z′; test covering two reads of one
-  plate, including a tie.
+- **Where it's handled:** `R/qc.R`, `resolve_duplicate_reads()`, keyed on
+  (plate_barcode, read_time) and resolved on Z′. Tests cover two reads of one
+  plate, a tie (which goes to the later read), and a read with no Z′ at all.
 - **How a scientist can see it:** both reads listed in the QC table, the
   superseded one greyed out with its Z′ and chamber temperature shown.
 - **Residual risk:** selecting on Z′ conditions the QC verdict on the outcome,
@@ -196,9 +202,10 @@ only, with Layout B's split controls pooled and plate 10235 un-rotated first.
   and nothing about the curve would look broken. Keeping row P is only safe
   *with* row-wise normalization; the two halves of this decision are not
   separable.
-- **Where it's handled:** normalization step, which falls back to row-level
-  controls for any row flagged with a spatial artefact; test comparing row O
-  and row P viabilities against the hand-computed values above.
+- **Where it's handled:** `R/normalize.R`, `normalize_read()`, which switches
+  to row-level controls for a flagged row, and excludes those rows
+  from the plate-level reference. Tests compare row O and row P viabilities,
+  and assert the plate-wide counterfactual would misplace row P's plateau.
 - **How a scientist can see it:** row P marked on the heatmap as
   `evaporation_row_p — normalized row-wise`, the correction recorded, and the
   normalization basis shown per well.
@@ -217,8 +224,8 @@ only, with Layout B's split controls pooled and plate 10235 un-rotated first.
 
 ### D4: Plate MC384-10237 fails QC and has no re-read — reported, not dropped
 
-- **What I observed:** MC384-10237 gives Z′ = 0.221 with negative control CV
-  24.6% and positive control CV 33.7%. Unlike MC384-10236's first read, the
+- **What I observed:** MC384-10237 gives Z′ = 0.196 with negative control CV
+  25.4% and positive control CV 34.8%. Unlike MC384-10236's first read, the
   failure is not a spatial gradient but scattered single wells: C1 = 323,701
   and M24 = 334,009 run high, D1 = 146,150 runs low, L24 = 252,057 is
   borderline, and H24 = 10,661 is a staurosporine well at roughly twice its
@@ -241,7 +248,8 @@ only, with Layout B's split controls pooled and plate 10235 un-rotated first.
   passing plates unmarked. Robust Z′ (d) is noted as future work: it would
   change the QC verdict on this plate without changing the underlying
   dispense problem, so it is a reporting change, not a fix.
-- **Where it's handled:** QC rule and flag propagation into the results table.
+- **Where it's handled:** `R/qc.R`, `plate_qc()`. `qc_pass` and `qc_reason`
+  are stored per read in `plate_qc`; nothing downstream filters on them.
 - **How a scientist can see it:** `qc_pass = false` with
   `qc_reason = low_z_prime` on the QC table; results view warns before
   showing ORG-BR-045.
@@ -614,7 +622,7 @@ only, with Layout B's split controls pooled and plate 10235 un-rotated first.
 | Problem | Where (file / plate / well / record) | Does it affect reported results? | What I'd do |
 |---|---|---|---|
 | Overflow at mid-range concentrations is unexplained | `LS9_20261106_1402.txt`, MC384-10233 wells F17, F18 (gemcitabine, Layout A block 2) | Minor — two of four replicates lost at those concentrations; curve still fits | Saturation at a mid dose with neighbours reading ≈150,000 suggests a dispense or bubble artefact rather than true signal. Ask whether the reader's gain was re-ranged mid-plate; check whether `Gain: AUTO` can change within a read |
-| Mycoplasma result still pending for the ORG-OV-019 line | `bench_notes.md` Wed 11/4; `run_sheet.csv` MC384-10238 comment "myco pending" | Unknown — plate passes QC (Z′ = 0.813) with tight controls, but contamination is invisible to luminescence QC | Results are flagged provisional. Chase the test result before the data leaves the lab; if positive, every ORG-OV-019 number in this batch is void regardless of QC |
+| Mycoplasma result still pending for the ORG-OV-019 line | `bench_notes.md` Wed 11/4; `run_sheet.csv` MC384-10238 comment "myco pending" | Unknown — plate passes QC (Z′ = 0.807) with tight controls, but contamination is invisible to luminescence QC | Results are flagged provisional. Chase the test result before the data leaves the lab; if positive, every ORG-OV-019 number in this batch is void regardless of QC |
 | Date-format resolution depends on a matching reader export | `run_sheet.csv` rows 3, 6 | Not here — all six read plates have exports | A future row with no export falls back to format precedence and could be wrong by months. Require an explicit date format column on the run sheet, or reject ambiguous dates outright |
 | Layout revisions are not versioned against plates | `plate_layouts.xlsx` "Change log" sheet | Not here — all plates are November, after Layout A rev 3 (2026-10-21) | The sheet holds only the current revision, so a re-run of an August plate would silently use rev 3 concentrations. Store layouts as versioned rows keyed by effective date and record the layout version on each run |
 | Change log entries are out of chronological order | `plate_layouts.xlsx` "Change log": 2026-03-02, 2026-10-21, 2026-09-30 | No | Cosmetic, but it means the sheet cannot be trusted as an ordered history. Sort on load and warn |
