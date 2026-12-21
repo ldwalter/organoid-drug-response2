@@ -1,0 +1,77 @@
+# Build and test on native arm64.
+#
+# The submission is evaluated on Apple Silicon, and I develop on x86_64. The
+# only way I had to test arm64 locally was QEMU emulation, which compiles
+# duckdb's ~1,700 C++ files at about one a minute -- roughly a day. This
+# workflow runs the same thing on a real arm64 machine instead, where no
+# emulation is involved.
+#
+# ubuntu-24.04-arm is free and unlimited on public repositories.
+#
+# It runs the four commands the submission checklist specifies, in order, so
+# a green run means the whole submission works on arm64, not merely that the
+# image builds.
+
+name: arm64
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    # Native compilation of duckdb on 4 vCPUs; generous but bounded, so a
+    # hang cannot burn a full six hours.
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Confirm the data is unmodified
+        # Runs first: every result below is only meaningful if the inputs are
+        # the ones that shipped in the packet.
+        run: shasum -a 256 -c data/MANIFEST.sha256
+
+      - name: Show the architecture
+        run: |
+          echo "uname -m: $(uname -m)"
+          echo "nproc:    $(nproc)"
+          test "$(uname -m)" = "aarch64" || {
+            echo "::error::not an arm64 runner"; exit 1; }
+
+      - name: Build
+        run: docker compose build
+
+      - name: Pipeline
+        run: docker compose run --rm pipeline
+
+      - name: SQL
+        run: docker compose run --rm sql
+
+      - name: Tests
+        run: docker compose run --rm tests
+
+      - name: Confirm the data is still unmodified
+        # data/ is mounted read-only, so this should be impossible to break.
+        # Asserting it after the run is what makes that a fact rather than an
+        # intention.
+        run: shasum -a 256 -c data/MANIFEST.sha256
+
+      - name: App starts and serves
+        run: |
+          docker compose up app -d
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8080 || true)
+            [ "$code" = "200" ] && { echo "app returned 200"; exit 0; }
+            sleep 2
+          done
+          echo "::error::app did not serve on :8080"
+          docker compose logs app
+          exit 1
+
+      - name: Outputs produced
+        if: always()
+        run: ls -la outputs outputs/sql logs || true
