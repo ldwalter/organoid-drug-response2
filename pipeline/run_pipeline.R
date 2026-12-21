@@ -1,11 +1,17 @@
 #!/usr/bin/env Rscript
 # Pipeline entrypoint: raw files -> curated tables -> DuckDB.
 #
-# Implemented so far: reader exports, plate layouts, run sheet, registry and
-# bench-note annotations parsed into curated tables; plate orientation
-# detected and corrected; plate QC; duplicate reads resolved; normalization to
-# percent viability.
-# Still to come: 4PL curve fitting (IC50, Emax, AUC). See DECISIONS.md.
+# Five steps, in order: reader exports, plate layouts, run sheet, registry and
+# bench-note annotations parsed into curated tables; identifiers and dates
+# canonicalized; plate orientation detected and corrected; plate QC with
+# duplicate reads resolved; normalization to percent viability; and 4PL curve
+# fitting (IC50, Emax, AUC).
+#
+# The database is dropped and rebuilt on every run, so its contents are a
+# function of data/ and this code alone (DECISIONS.md A8). Every automatic
+# change to the input data is recorded in the corrections table with its
+# evidence; nothing is cleaned silently. See DECISIONS.md for the judgment
+# calls behind each step.
 
 suppressPackageStartupMessages({
   library(DBI)

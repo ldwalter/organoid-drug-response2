@@ -275,9 +275,7 @@ are the pipeline's. The pass threshold is Z′ ≥ 0.5, the field's usual cut.
   attach a screen to the wrong patient's model, which is a far worse failure
   than a rejected row. Any other unknown model ID is rejected and logged for a
   human.
-- **Where it's handled:** a hand-written corrections file read by the
-  pipeline, so the exception is visible in the repo rather than buried in
-  code; test asserting an unknown ID with no corrections entry is rejected.
+- **Where it's handled:** `config/annotations.yml`, read by `load_annotations()` in `R/parse_runsheet.R`, so the exception is visible in the repo rather than buried in code; test asserting an unknown ID with no corrections entry is rejected.
 - **How a scientist can see it:** corrections table row with the original
   value, corrected value, source `bench_notes.md 2026-11-03`, and reason.
 
@@ -304,7 +302,7 @@ are the pipeline's. The pass threshold is Z′ ≥ 0.5, the field's usual cut.
   Every canonicalization is logged with before and after. Normalized model IDs
   must then match a registry entry or the row is rejected — that check is what
   caught D5.
-- **Where it's handled:** identifier canonicalization module; tests for each
+- **Where it's handled:** `R/canonicalize.R` (`canonicalize_plate_barcode()`, `canonicalize_model_id()`, `canonicalize_layout_id()`); tests for each
   observed malformation plus padding.
 - **How a scientist can see it:** corrections table, one row per changed
   identifier.
@@ -329,8 +327,7 @@ are the pipeline's. The pass threshold is Z′ ≥ 0.5, the field's usual cut.
   resulting read date to agree with the reader export's timestamp; a
   disagreement is an error, not a warning. Dates that cannot be corroborated
   are rejected rather than guessed.
-- **Where it's handled:** date parsing with cross-validation against reader
-  timestamps; test using `06/11/2026` to assert day-first wins and that a
+- **Where it's handled:** `R/parse_runsheet.R`, `RUN_SHEET_DATE_FORMATS` and `resolve_row_dates()`, cross-validated against reader timestamps; test using `06/11/2026` to assert day-first wins and that a
   contradicting timestamp raises.
 - **How a scientist can see it:** logged per row with the format chosen and
   the evidence used.
@@ -356,7 +353,7 @@ are the pipeline's. The pass threshold is Z′ ≥ 0.5, the field's usual cut.
   one. F17/F18 are gemcitabine wells in Layout A block 2 at mid
   concentrations, which is an odd place to saturate and is noted below as
   unexplained.
-- **Where it's handled:** reader grid parser; test feeding both tokens plus an
+- **Where it's handled:** `R/parse_reader.R`, `READER_TOKENS`; test feeding both tokens plus an
   unknown token, which must raise rather than silently become NA.
 - **How a scientist can see it:** heatmap shows the wells as "not measured"
   and "overflow" in different styling; corrections table records both.
@@ -381,7 +378,7 @@ are the pipeline's. The pass threshold is Z′ ≥ 0.5, the field's usual cut.
   the pipeline: getting it backwards inverts every dose-response curve while
   leaving nothing visibly broken, so it is covered by a test that asserts the
   top concentration lands in column 3 for Layout A and column 23 for Layout B.
-- **Where it's handled:** layout configuration; direction assertion test.
+- **Where it's handled:** `R/parse_layouts.R`, `LAYOUT_DIRECTION`, with a direction assertion test.
 
 ### D10: Palbociclib uses a 1:2 dilution, not 1:3
 
@@ -393,7 +390,7 @@ are the pipeline's. The pass threshold is Z′ ≥ 0.5, the field's usual cut.
   would misassign nine of palbociclib's ten concentrations and shift its IC50
   by orders of magnitude, with a curve that still looked plausible. Covered by
   a test asserting palbociclib's series halves while its neighbours third.
-- **Where it's handled:** layout parsing; concentration-series test.
+- **Where it's handled:** `R/parse_layouts.R`, `parse_layout_sheet()`, which reads the dilution per compound rather than assuming one; concentration-series test.
 
 ### D11: Three different micro characters, and two names for one compound
 
@@ -416,7 +413,7 @@ are the pipeline's. The pass threshold is Z′ ≥ 0.5, the field's usual cut.
   compound cannot enter the database under a typo. Without the name mapping,
   5-FU would appear as two compounds and its two layouts' results would never
   be compared.
-- **Where it's handled:** unit conversion and compound lookup; tests covering
+- **Where it's handled:** `R/canonicalize.R`, `normalize_unit()` and `canonicalize_compound()` against `config/compound_aliases.csv`; tests covering
   all three mu characters and both 5-FU spellings.
 - **How a scientist can see it:** original unit and name strings kept
   alongside canonical values in the wells table.
@@ -432,7 +429,7 @@ are the pipeline's. The pass threshold is Z′ ≥ 0.5, the field's usual cut.
   plate that silently vanishes between the run sheet and the database is
   indistinguishable from one the pipeline failed to parse. Recording it as
   deliberately discarded makes the absence of ORG-PA-028 results explainable.
-- **Where it's handled:** run registration; test asserting a run with no read
+- **Where it's handled:** `R/parse_runsheet.R`, `parse_run_sheet()`; test asserting a run with no read
   date produces no well rows and does not error.
 - **How a scientist can see it:** appears in the runs table with status and
   reason; excluded from results with no QC row.
@@ -456,7 +453,7 @@ are the pipeline's. The pass threshold is Z′ ≥ 0.5, the field's usual cut.
   (≈800 against ≈180,000), so subtracting it changes viability by well under a
   percentage point — far less than the control CVs. The media-only values are
   stored so the decision can be revisited without re-reading raw files.
-- **Where it's handled:** normalization step; test against hand-computed
+- **Where it's handled:** `R/normalize.R`, `normalize_read()`; test against hand-computed
   viability for a named well.
 - **Confirmed:** staurosporine is treated as true zero viability. Media-only
   wells stay stored but unsubtracted, so the decision can be revisited from the
