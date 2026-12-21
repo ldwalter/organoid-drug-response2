@@ -42,8 +42,33 @@ jobs:
           test "$(uname -m)" = "aarch64" || {
             echo "::error::not an arm64 runner"; exit 1; }
 
-      - name: Build
-        run: docker compose build
+      # Build with a layer cache. The first run still pays the full ~36
+      # minutes; later runs reuse the package layer unless the Dockerfile
+      # changes, which turns an iteration into about a minute.
+      #
+      # The trade-off, stated plainly: this is `buildx build` rather than the
+      # `docker compose build` the submission checklist names. Compose is
+      # still what runs every other step, and because all four services share
+      # `image: organoid-dr:local` it picks up the image built here instead of
+      # rebuilding it. The verify-image step below fails loudly if that ever
+      # stops being true.
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build (cached)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          tags: organoid-dr:local
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Verify compose uses the image we just built
+        run: |
+          docker image inspect organoid-dr:local >/dev/null \
+            || { echo "::error::organoid-dr:local was not loaded"; exit 1; }
+          docker compose config | grep -q 'image: organoid-dr:local' \
+            || { echo "::error::compose no longer points at organoid-dr:local"; exit 1; }
 
       - name: Pipeline
         run: docker compose run --rm pipeline
