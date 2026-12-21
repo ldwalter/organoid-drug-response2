@@ -212,6 +212,37 @@ data/              Inputs, unmodified and mounted read-only
 each with the quoted line it came from, so the pipeline can act on them
 without parsing prose.
 
+## A note on the arm64 build
+
+I developed this on x86_64 and do not have Apple Silicon hardware, so I want
+to be precise about what I verified rather than let "builds on both
+architectures" stand unqualified.
+
+**Verified on arm64 (under QEMU emulation):** the base image, the apt layer,
+and 14 of the 15 R packages install cleanly. duckdb's `configure` succeeds and
+its compilation starts and proceeds without error — 172 object files, zero
+warnings or errors — before I stopped the build.
+
+**Not verified:** the remaining ~90% of duckdb's compilation, and therefore an
+end-to-end `docker compose build` on arm64.
+
+**Why I stopped.** Emulated aarch64 compilation of duckdb's ~1,700 C++ source
+files ran at about 1.1 files per minute on this machine, which extrapolates to
+roughly 25 hours. That is a limitation of emulating one architecture on
+another, not a property of the image; on native Apple Silicon this step needs
+no emulation.
+
+**What I found along the way, and fixed:** the first arm64 attempt failed
+because `xz-utils` is absent from the base image. duckdb's `configure`
+unpacks a `.tar.xz`, so it aborted; on x86_64 the snapshot serves a binary
+package, `configure` never runs, and the fault is invisible. `xz-utils` is now
+installed explicitly, and the verification above confirms that fix works.
+
+I judge the residual risk low — the other 14 packages build on arm64, duckdb
+is routinely built for aarch64 upstream, and nothing architecture-specific
+remains between the point I reached and the end — but it is a real gap and I
+would rather name it than imply a test I did not run.
+
 ## Known limitations
 
 - **Layout B's orientation cannot be verified.** Its control wells are
