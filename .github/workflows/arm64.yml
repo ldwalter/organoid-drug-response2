@@ -76,8 +76,37 @@ jobs:
       - name: SQL
         run: docker compose run --rm sql
 
+      # On failure the testthat summary is repeated as an annotation and in
+      # the job summary. Step logs need a GitHub login even on a public repo,
+      # and annotations do not, so this is what makes an arm64-only failure
+      # legible to anyone looking at the run -- including me, debugging the
+      # architecture I cannot run locally.
       - name: Tests
-        run: docker compose run --rm tests
+        run: |
+          set -o pipefail
+          if docker compose run --rm tests 2>&1 | tee tests.log; then
+            exit 0
+          fi
+
+          # Everything from testthat's "Failed tests" banner to the end.
+          failures=$(sed -n '/Failed tests/,$p' tests.log)
+          [ -n "$failures" ] || failures=$(tail -n 40 tests.log)
+
+          {
+            echo '### Test failures on arm64'
+            echo
+            echo '```'
+            echo "$failures"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # %-escape first, then fold newlines, or the escaping eats its own
+          # output. GitHub decodes %0A in an annotation body back to newlines.
+          encoded=$(printf '%s' "$failures" \
+            | sed 's/%/%25/g; s/\r//g' \
+            | sed ':a;N;$!ba;s/\n/%0A/g')
+          echo "::error title=Test failures on arm64::${encoded}"
+          exit 1
 
       - name: Confirm the data is still unmodified
         # data/ is mounted read-only, so this should be impossible to break.
