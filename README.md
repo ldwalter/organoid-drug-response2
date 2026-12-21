@@ -204,6 +204,7 @@ app/               Shiny app
 sql/               Challenge 2 queries and their notes
 tests/testthat/    Test suite
 config/            Compound aliases; hand-transcribed bench annotations
+open_problem/      Challenge 3: memo, figure and working notes
 data/              Inputs, unmodified and mounted read-only
 ```
 
