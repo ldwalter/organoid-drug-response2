@@ -72,10 +72,36 @@ Three more, briefly:
   submission-blocking failure, since this is evaluated on Apple Silicon and the
   amd64 path installs a binary that never hits that code.
 
+- **It fixed the arm64 curve-fitter failure at the wrong level, twice.** Once
+  CI ran the suite on native aarch64, two tests failed that pass on x86_64:
+  `nlsLM` could not fit noiseless synthetic curves at all. The AI's first
+  response was to add starting values to the fit's start ladder, with a comment
+  claiming one of them was "guaranteed not to be degenerate". It was not — it
+  failed on a shallow curve within minutes of being written. Its second attempt
+  added two more, chosen by testing instead of asserting, and that fixed the
+  steep curve and missed the shallow one. Only then did the right framing
+  surface: the starts were never the cause. A Gauss-Newton fitter cannot fit
+  data its own model reproduces exactly, because the Jacobian is singular where
+  the residual is zero, and which starts escape that is decided by last-bit
+  floating-point differences — hence the architecture dependence. The tests
+  were asserting behaviour on input a plate reader cannot produce. Giving the
+  synthetic curves a small non-degenerate noise term fixed it properly, and the
+  measured boundary is recorded in the code.
+
+  Two things caught this rather than one. The CI run on real arm64 caught the
+  original failure, which emulation never reached and x86_64 never shows. Then
+  the test the AI had written to *prove* its first fix worked is what proved it
+  had not: by checking each start in isolation against each curve shape, it
+  printed exactly which combinations still failed. Re-running only the original
+  tests would have shown the same count and taught me nothing.
+
 The pattern across all of these: the AI is reliable at producing code that
 runs and unreliable at noticing when a plausible number is wrong. Every check
 in this repo that compares a computed value against the raw data exists
-because of that.
+because of that. The arm64 episode adds a second pattern worth naming — it
+reaches for a fix at the level of the symptom, and will write a confident
+justification for it. The guard that worked was making it test its claim
+across cases rather than argue for it.
 
 ## What I verified by hand
 

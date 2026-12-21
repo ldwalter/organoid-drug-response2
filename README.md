@@ -214,34 +214,45 @@ without parsing prose.
 
 ## A note on the arm64 build
 
-I developed this on x86_64 and do not have Apple Silicon hardware, so I want
-to be precise about what I verified rather than let "builds on both
-architectures" stand unqualified.
+I developed this on x86_64 and do not own Apple Silicon, so rather than let
+"builds on both architectures" stand on my word, the whole thing runs on
+native arm64 in CI on every push — see
+[`.github/workflows/arm64.yml`](.github/workflows/arm64.yml).
 
-**Verified on arm64 (under QEMU emulation):** the base image, the apt layer,
-and 14 of the 15 R packages install cleanly. duckdb's `configure` succeeds and
-its compilation starts and proceeds without error — 172 object files, zero
-warnings or errors — before I stopped the build.
+**Verified on native aarch64** (GitHub's `ubuntu-24.04-arm` runners, with the
+job asserting `uname -m` before it starts): `docker compose build`, the
+pipeline, the SQL queries, the full test suite, the app answering HTTP 200,
+and `data/` matching its manifest both before and after the run.
 
-**Not verified:** the remaining ~90% of duckdb's compilation, and therefore an
-end-to-end `docker compose build` on arm64.
+**Two real faults surfaced that x86_64 never showed**, which is the argument
+for running this at all rather than assuming:
 
-**Why I stopped.** Emulated aarch64 compilation of duckdb's ~1,700 C++ source
-files ran at about 1.1 files per minute on this machine, which extrapolates to
-roughly 25 hours. That is a limitation of emulating one architecture on
-another, not a property of the image; on native Apple Silicon this step needs
-no emulation.
+1. `xz-utils` is absent from the base image. duckdb's `configure` unpacks a
+   `.tar.xz`, so the build aborted. On x86_64 the Posit snapshot serves a
+   binary package, `configure` never runs, and the fault is invisible.
+2. The curve fitter failed outright on noiseless synthetic data. `nlsLM`
+   cannot fit data its own model reproduces exactly — the Jacobian is singular
+   where the residual is zero — and which starting values escape that is
+   decided by last-bit floating-point differences, so all four of the start
+   ladder's entries were degenerate at once on aarch64 while two worked on
+   x86_64. The tests were asserting behaviour on input a plate reader cannot
+   produce; they now use a small, non-degenerate noise term. See the comment
+   on `TEST_NOISE_SD` in `tests/testthat/test-fit.R` for the measured
+   boundary.
 
-**What I found along the way, and fixed:** the first arm64 attempt failed
-because `xz-utils` is absent from the base image. duckdb's `configure`
-unpacks a `.tar.xz`, so it aborted; on x86_64 the snapshot serves a binary
-package, `configure` never runs, and the fault is invisible. `xz-utils` is now
-installed explicitly, and the verification above confirms that fix works.
+**What this does not cover.** The runners are Linux aarch64. Docker Desktop on
+Apple Silicon also runs Linux aarch64 containers, so the container
+architecture is the same one the grader will use; what differs is the host
+kernel and Docker's VM, not the image. I have not run this on macOS itself.
 
-I judge the residual risk low — the other 14 packages build on arm64, duckdb
-is routinely built for aarch64 upstream, and nothing architecture-specific
-remains between the point I reached and the end — but it is a real gap and I
-would rather name it than imply a test I did not run.
+**On build time.** The first run took 36 minutes, nearly all of it compiling
+duckdb. The workflow now caches the image layers, so a run that does not touch
+the `Dockerfile` finishes in about 80 seconds. I had earlier tried the same
+build locally under QEMU emulation and abandoned it: it managed 172 of
+duckdb's ~1,700 object files in 2h38m, about 1.1 files per minute, which
+extrapolates to roughly 25 hours. That is a cost of emulating one architecture
+on another and says nothing about the image; native arm64 needs no emulation,
+as the 36-minute first run shows.
 
 ## Known limitations
 
