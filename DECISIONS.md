@@ -489,6 +489,57 @@ are the pipeline's. The pass threshold is Z′ ≥ 0.5, the field's usual cut.
 - **How a scientist can see it:** each annotation's effect appears in the
   corrections table with a quote from the note and its date and initials.
 
+### D16: An IC50 is only reported where viability actually reached 50%
+
+- **What I observed:** my first curve-fitting pass reported olaparib against
+  ORG-CR-031 as a clean result: QC passed, not superseded, IC50 = 9.38 µM,
+  inside the tested range. Its observed curve never falls below **73.5%** —
+  99% at 3.33 µM, 82% at 10 µM, 73.5% at 30 µM. The solver reached 50% only by
+  pinning the lower asymptote to −50% viability, which is physically
+  impossible since 0% is complete kill, and drawing a near-vertical step
+  (Hill 9.97, against a bound of 10). I had a range check — is the fitted IC50
+  between the lowest and highest dose? — and it passed, because 9.38 µM is
+  inside the range. The number was wrong, not merely uncertain.
+- **Why this matters more than it looks:** the same fault silently affected
+  **trametinib against ORG-CR-031**, which reported IC50 = 0.35 µM. Read at
+  face value that is a *sensitive* result. Its viability bottoms out at 52.3%:
+  the compound bends the curve without ever halving viability. ORG-CR-031 is
+  the model the open problem describes as looking resistant, so this single
+  number, had it gone unchecked, would have pointed the memo in precisely the
+  wrong direction.
+- **The underlying confusion:** a 4PL's midpoint parameter is the inflection
+  between the *fitted* top and bottom — an EC50. "IC50" to a biologist means
+  the concentration giving 50% of control viability, an absolute quantity.
+  The two coincide only when the curve actually spans 50%. Conflating them is
+  how an extrapolated asymptote turns into a potency estimate.
+- **Options I considered:** (a) keep the range check and accept the risk;
+  (b) constrain `bottom` to be non-negative so the curve cannot cheat;
+  (c) check the observed data for a crossing of 50% and censor when there is
+  none.
+- **What I chose and why:** (c), with (b) rejected deliberately. Constraining
+  `bottom` would make this particular curve fit worse without making the
+  reported IC50 right — it would still be an extrapolation, just a tidier one,
+  and it would distort genuinely noisy curves that dip slightly below zero.
+  The real question is not what shape the model prefers but whether the
+  experiment answered it, and only the observed means can say. So
+  `ic50_censored = 'not_reached'`, `ic50_um` is blanked, and `ic50_bound_um`
+  carries the top dose tested, making the reportable answer "> 30 µM". The
+  fitted inflection is kept separately as `ec50_um`, so curve shape remains
+  comparable and the fit reproducible.
+- **Where it's handled:** `R/fit.R`. `not_reached` takes precedence over the
+  range tests, since a curve that never halves has not bracketed its IC50
+  whatever its midpoint. In this batch that makes `above_range` unreachable in
+  practice — all 15 censored fits are `not_reached` — and the range tests stay
+  as guards. Tests pin the specific olaparib and trametinib cases by name.
+- **How a scientist can see it:** 41 of 56 curves have a measured IC50; the
+  other 15 report a bound. `min_observed_pct` is stored alongside, so the
+  claim is checkable without refitting.
+- **Residual risk:** 50% is a threshold like any other, and a curve reaching
+  51% is reported as "not reached" while one reaching 49% gets a number whose
+  confidence interval is very wide. Emax and AUC are reported for every curve
+  precisely so no single summary has to carry the comparison; a result that
+  rests on IC50 alone is one to distrust.
+
 ---
 
 ## Design decisions
@@ -630,6 +681,8 @@ are the pipeline's. The pass threshold is Z′ ≥ 0.5, the field's usual cut.
 | Plate 10237's treatment wells are untested for dispense error | MC384-10237, all treatment columns | Possibly — only the control wells were examined; the same fault could affect treatment wells invisibly | Fit per-replicate residuals and flag wells deviating from their concentration group beyond a threshold. Did not do this because a threshold tuned on one plate is not a rule |
 | Registry `Status` column is undocumented | `model_registry.csv` | No — all eight models are `Active` | Confirm whether a retired model should block new runs. Currently ignored |
 | Two registry models never appear in results | ORG-CR-013 (never screened), ORG-PA-028 (only on discarded MC384-10239) | No | Expected, but worth surfacing in the app so a scientist isn't left wondering where a model went |
+| Palbociclib's AUC is not comparable with the other compounds' | `curve_fits.dilution`; all plates | Yes, if AUCs are compared across compounds without checking the series | Dosed 1:2 rather than 1:3 (D10), so its range spans 2.7 log units against 4.8. AUC is normalized by log-range, which makes it a mean viability rather than a raw area, but it still averages over a different span. `dilution`, `conc_min_um` and `conc_max_um` are stored on every fit so the mismatch is visible; I did not rescale, because there is no honest way to extrapolate the two missing decades |
+| Hill slopes are reported for curves that barely respond | `curve_fits.params_at_bound`; 10 of 56 fits | Yes, if read as biology — a flat curve's slope is not estimable | Flagged rather than suppressed: the parameter is named in `params_at_bound` when the solver stopped at a bound. Six of the ten pin `bottom`, which is the signature of a curve with no plateau in range. Suppressing them would hide that the fit happened at all |
 | A rotated Layout B plate cannot be detected (D15) | `R/orient.R`; affects MC384-10236, 10237, 10238 | Not in this batch — no Layout B plate is known to be rotated, and the one rotated plate is Layout A | The layout's controls are rotation-symmetric, so no code change can recover the information. Ask the lab to break the symmetry with an orientation marker well. Until then every Layout B read is reported `verifiable = false` rather than assumed correct |
 | Operator initials are not validated | `run_sheet.csv` (`JK`, `EH`, `RS`) vs reader `Operator:` (`jkim`, `rsingh`) | No | Two identifier systems for the same people, with no mapping table. EH never appears as a reader operator. Build an operators table and reconcile |
 

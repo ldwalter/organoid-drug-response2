@@ -9,8 +9,17 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 # System libraries needed to build the R packages below from source. On arm64
 # there are no prebuilt binaries in the snapshot, so everything compiles here.
+#
+# xz-utils is not optional, and its absence is invisible on amd64. The duckdb
+# source package ships its C++ sources as duckdb.tar.xz and unpacks them in
+# ./configure with `tar xJf`. On amd64 the snapshot serves a binary duckdb, so
+# configure never runs; on arm64 it builds from source and fails with
+# "xz: Cannot exec: No such file or directory". Submission is evaluated on
+# Apple Silicon, so this would have broken the build for the reviewer while
+# working for me. Caught by actually building for linux/arm64 under emulation.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
+      xz-utils \
       libcurl4-openssl-dev \
       libssl-dev \
       libxml2-dev \

@@ -20,6 +20,7 @@ source("R/parse_runsheet.R")
 source("R/orient.R")
 source("R/qc.R")
 source("R/normalize.R")
+source("R/fit.R")
 
 OUT_DIR  <- "outputs"
 DB_PATH  <- file.path(OUT_DIR, "organoid.duckdb")
@@ -298,6 +299,43 @@ row_basis_corrections <- do.call(rbind, lapply(
 all_corrections <- rbind(run_sheet$corrections, orientation_corrections,
                          row_basis_corrections)
 
+# --- Step 5: dose-response curves -------------------------------------------
+
+curves <- fit_all_curves(wells)
+
+for (i in seq_len(nrow(curves))) {
+  cv <- curves[i, ]
+  log_event("curve_fit",
+            level = if (cv$fit_status != "converged" ||
+                        !is.na(cv$params_at_bound)) "WARN" else "INFO",
+            plate = cv$plate_barcode, read_time = format(cv$read_time),
+            compound = cv$compound, status = cv$fit_status,
+            ic50_um = if (is.na(cv$ic50_um)) NULL else signif(cv$ic50_um, 4),
+            ic50_censored = cv$ic50_censored,
+            ic50_bound_um = if (is.na(cv$ic50_bound_um)) NULL
+                            else signif(cv$ic50_bound_um, 4),
+            ec50_um = signif(cv$ec50_um, 4),
+            hill = round(cv$hill, 3),
+            emax_observed_pct = round(cv$emax_observed_pct, 1),
+            min_observed_pct = round(cv$min_observed_pct, 1),
+            auc_pct = round(cv$auc_pct, 1),
+            params_at_bound = cv$params_at_bound,
+            start_attempt = cv$start_attempt)
+}
+
+log_event("curve_fit_summary",
+          curves = nrow(curves),
+          converged = sum(curves$fit_status == "converged"),
+          not_converged = sum(curves$fit_status != "converged"),
+          # The headline caveat: an IC50 is only a measurement where the
+          # response actually crossed 50% viability (D16).
+          ic50_measured = sum(is.na(curves$ic50_censored) &
+                                curves$fit_status == "converged"),
+          ic50_not_reached = sum(curves$ic50_censored == "not_reached",
+                                 na.rm = TRUE),
+          params_at_bound = sum(!is.na(curves$params_at_bound)),
+          needed_start_ladder = sum(curves$start_attempt > 1, na.rm = TRUE))
+
 # --- Load -------------------------------------------------------------------
 # The database is rebuilt from scratch each run, so it is a pure function of
 # data/ and the pipeline code (A8).
@@ -499,6 +537,44 @@ invisible(dbExecute(con, "
     PRIMARY KEY (plate_barcode, read_time, well)
   )"))
 
+# One row per compound per plate read. ic50_um is populated only where the
+# response actually crossed 50% viability; where it did not, ic50_censored
+# says 'not_reached' and ic50_bound_um carries the top dose tested, so the
+# reportable answer is "> bound". ec50_um is the 4PL's own inflection
+# parameter, which is not the same quantity (D16).
+invisible(dbExecute(con, "
+  CREATE TABLE curve_fits (
+    plate_barcode     TEXT NOT NULL,
+    read_time         TIMESTAMP NOT NULL,
+    compound          TEXT NOT NULL,
+    n_wells           INTEGER NOT NULL,
+    n_excluded_wells  INTEGER NOT NULL,
+    dilution          DOUBLE,
+    fit_status        TEXT NOT NULL,
+    fit_message       TEXT,
+    params_at_bound   TEXT,
+    ic50_um           DOUBLE,
+    ic50_censored     TEXT,
+    ic50_bound_um     DOUBLE,
+    ec50_um           DOUBLE,
+    min_observed_pct  DOUBLE,
+    hill              DOUBLE,
+    top_pct           DOUBLE,
+    bottom_pct        DOUBLE,
+    ic50_se_log10     DOUBLE,
+    hill_se           DOUBLE,
+    emax_fitted_pct   DOUBLE,
+    emax_observed_pct DOUBLE,
+    auc_pct           DOUBLE,
+    conc_min_um       DOUBLE,
+    conc_max_um       DOUBLE,
+    n_conc            INTEGER,
+    n_points          INTEGER,
+    rss               DOUBLE,
+    start_attempt     INTEGER,
+    PRIMARY KEY (plate_barcode, read_time, compound)
+  )"))
+
 invisible(dbExecute(con, "
   CREATE TABLE pipeline_runs (
     run_at        TIMESTAMP NOT NULL,
@@ -536,6 +612,7 @@ dbAppendTable(con, "plate_qc",
                      "qc_reason", "neg_mean", "neg_cv", "neg_n", "pos_mean",
                      "pos_cv", "pos_n", "signal_window", "wells_excluded",
                      "superseded", "superseded_reason")])
+dbAppendTable(con, "curve_fits", curves)
 dbAppendTable(con, "wells_normalized",
               wells[, c("plate_barcode", "read_time", "well", "reader_well",
                         "well_row", "well_col", "layout_id", "well_type",
@@ -561,7 +638,10 @@ loaded <- dbGetQuery(con, "
          (SELECT count(*) FROM plate_qc)        AS plate_qc,
          (SELECT count(*) FROM wells_normalized) AS wells_normalized,
          (SELECT count(*) FROM plate_qc WHERE qc_pass AND NOT superseded)
-           AS reads_kept_passing")
+           AS reads_kept_passing,
+         (SELECT count(*) FROM curve_fits) AS curve_fits,
+         (SELECT count(*) FROM curve_fits WHERE ic50_um IS NOT NULL)
+           AS ic50_measured")
 
 log_event("database_written",
           path = DB_PATH,
@@ -575,10 +655,11 @@ log_event("database_written",
           plate_runs = loaded$plate_runs,
           corrections = loaded$corrections,
           plate_qc = loaded$plate_qc,
-          wells_normalized = loaded$wells_normalized)
+          wells_normalized = loaded$wells_normalized,
+          curve_fits = loaded$curve_fits)
 
 log_event("pipeline_complete",
-          status = "normalized",
+          status = "curves_fitted",
           corrections_total = nrow(all_corrections),
           reads_kept_passing = loaded$reads_kept_passing)
 
@@ -588,5 +669,9 @@ cat("\nParsed", nrow(reader$plates), "plate reads /", nrow(reader$wells),
 cat("Normalized", loaded$wells_normalized, "wells;",
     loaded$reads_kept_passing, "of", sum(!qc$superseded),
     "kept reads pass QC (Z' >=", QC_Z_PRIME_MIN, ")\n")
+cat("Fitted", loaded$curve_fits, "dose-response curves;",
+    loaded$ic50_measured, "have a measured IC50,",
+    loaded$curve_fits - loaded$ic50_measured,
+    "did not reach 50% viability\n")
 cat("Recorded", nrow(all_corrections), "data corrections.",
     "See the corrections table and logs/pipeline.jsonl\n")
