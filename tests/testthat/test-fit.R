@@ -182,7 +182,63 @@ test_that("a noiseless curve still fits", {
 
   expect_equal(got$fit_status, "converged")
   expect_equal(got$ic50_um, 1, tolerance = 1e-4)
-  expect_gt(got$start_attempt, 1)      # the first start is the one that fails
+  expect_equal(got$top_pct, 100, tolerance = 1e-3)
+  expect_equal(got$bottom_pct, 10, tolerance = 1e-3)
+
+  # Deliberately NOT asserting which ladder entry succeeded. That was
+  # `expect_gt(start_attempt, 1)`, and it failed on arm64: which starts are
+  # singular depends on floating-point details that differ between
+  # architectures, and with noise above about 1e-6 the first start begins
+  # succeeding here too. The assertion pinned a knife-edge rather than a
+  # behaviour. What matters is that clean data fits and recovers the
+  # parameters, which is what is checked above.
+})
+
+test_that("the ladder's fallback starts fit every curve shape on their own", {
+  # The arm64 failure was that all four original starts were degenerate at
+  # once, which never happens on x86_64. This asserts the property that
+  # protects against it: the last two entries must each fit, by themselves,
+  # across the range of shapes a plate produces -- so if everything earlier
+  # is degenerate on some architecture, the fit still lands on the right
+  # answer rather than merely converging somewhere.
+  shapes <- list(
+    steep     = list(top = 100, bottom = 10, ic50 = 1,    hill = 2),
+    shallow   = list(top = 100, bottom = 70, ic50 = 1,    hill = 2),
+    potent    = list(top = 100, bottom = 5,  ic50 = 0.01, hill = 1),
+    resistant = list(top = 90,  bottom = 20, ic50 = 3,    hill = 4)
+  )
+
+  for (nm in names(shapes)) {
+    p <- shapes[[nm]]
+    s <- sim_curve(top = p$top, bottom = p$bottom, ic50 = p$ic50,
+                   hill = p$hill, noise_sd = 0)
+    ladder <- .start_ladder(s$conc, s$via)
+    span <- range(log10(s$conc))
+
+    for (i in c(length(ladder) - 1L, length(ladder))) {
+      fit <- try(minpack.lm::nlsLM(
+        via ~ fourpl(conc, top, bottom, log10_ic50, hill),
+        data = data.frame(conc = s$conc, via = s$via),
+        start = ladder[[i]],
+        lower = c(top = -50, bottom = -50,
+                  log10_ic50 = span[1] - IC50_EXTRAPOLATION_DECADES,
+                  hill = HILL_BOUNDS[1]),
+        upper = c(top = 200, bottom = 200,
+                  log10_ic50 = span[2] + IC50_EXTRAPOLATION_DECADES,
+                  hill = HILL_BOUNDS[2]),
+        control = minpack.lm::nls.lm.control(maxiter = 200)
+      ), silent = TRUE)
+
+      expect_false(inherits(fit, "try-error"),
+                   info = sprintf("%s curve, fallback start %d", nm, i))
+      if (!inherits(fit, "try-error")) {
+        # Converging is not enough: it must converge to the right place.
+        expect_equal(10^stats::coef(fit)[["log10_ic50"]], p$ic50,
+                     tolerance = 1e-3,
+                     info = sprintf("%s curve, fallback start %d", nm, i))
+      }
+    }
+  }
 })
 
 test_that("clean real-world curves do not need the start ladder", {

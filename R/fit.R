@@ -118,7 +118,32 @@ fourpl <- function(conc_um, top, bottom, log10_ic50, hill) {
                                       log10_ic50 = from_data$log10_ic50 + 0.5)),
     list(top = max(viability_pct), bottom = min(viability_pct),
          log10_ic50 = mid_log, hill = 1),
-    list(top = 100, bottom = 0, log10_ic50 = mid_log, hill = 0.5)
+    list(top = 100, bottom = 0, log10_ic50 = mid_log, hill = 0.5),
+
+    # Two fallbacks for when every start above is degenerate.
+    #
+    # The singular-gradient failure happens when the starting asymptotes can
+    # already reproduce the data, which is what max()/min() of a very clean
+    # curve do. Holding top above everything observed and bottom below it
+    # forces a non-zero initial residual, which is what breaks the tie.
+    #
+    # These exist because all four starts above fail on aarch64 for a
+    # noiseless curve while two of them succeed on x86_64: which starts are
+    # degenerate depends on floating-point details that differ between
+    # architectures. I make no claim that these two cannot be degenerate --
+    # the obvious "widen the asymptotes" start I tried first fails on a
+    # shallow curve. They were chosen by testing candidates across four
+    # curve shapes (steep, shallow, potent, resistant) and keeping those that
+    # recovered the true IC50 on all of them. Two rather than one, because
+    # they fail in different places and this is the last line of defence.
+    #
+    # Convergence alone is not the bar: a start with the right hill but
+    # mismatched asymptotes converged happily to a local minimum at ic50
+    # 0.094 instead of the true 1.0, which is worse than failing outright.
+    list(top = max(viability_pct) + 5, bottom = min(viability_pct) - 5,
+         log10_ic50 = mid_log, hill = 1.5),
+    list(top = max(viability_pct) + 20, bottom = min(viability_pct) - 20,
+         log10_ic50 = mid_log, hill = 6)
   )
 }
 
