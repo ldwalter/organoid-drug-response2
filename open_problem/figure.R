@@ -88,9 +88,20 @@ p <- ggplot(d, aes(x = era, y = value, group = key)) +
     plot.caption = element_text(colour = "grey45", size = 8, hjust = 0),
     strip.text = element_text(face = "bold", size = 10),
     panel.grid.minor = element_blank(),
-    panel.grid.major.x = element_blank()
+    panel.grid.major.x = element_blank(),
+
+    # Solid white, explicitly. theme_minimal() blanks plot.background, which
+    # makes the saved PNG transparent -- fine on a white page, but it inverts
+    # into something unreadable anywhere with a dark background, including
+    # GitHub's dark theme, where the axis text and grey lines nearly vanish.
+    # The memo is meant to be read by whoever opens it, in whatever viewer.
+    plot.background = element_rect(fill = "white", colour = NA),
+    panel.background = element_rect(fill = "white", colour = NA)
   )
 
 out <- file.path(root, "open_problem/trametinib_discordance.png")
-ggsave(out, p, width = 9.5, height = 4.6, dpi = 150)
+# bg = "white" as well as the theme setting: ggsave takes its background from
+# plot.background, so the two agree, but stating it here means the file stays
+# opaque even if the theme is swapped later.
+ggsave(out, p, width = 9.5, height = 4.6, dpi = 150, bg = "white")
 cat("wrote", out, "\n")
