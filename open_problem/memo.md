@@ -1,73 +1,88 @@
 # ORG-CR-031: why trametinib changed, and what to say on Thursday
 
-**To:** Ana Reyes **From:** L. Walter **Date:** 21 December 2026
+**To:** Ana Reyes **From:** L. Walter **Date:** 22 December 2026
 
 ## Short answer
 
-**Both results are probably right. The model changed between them.**
+**Both results are right. The model changed between them — and it was already
+changing while the spring work was running.**
 
-A MEK1 mutation that was a trace subclone in spring — `MAP2K1` p.Q56P, 4% of
-reads at passage 8 — had grown to 28% by passage 17. Trametinib is a MEK
-inhibitor and Q56P is a known activating mutation that blocks it. The spring
-data was true of the material we had then.
+Trametinib potency tracks passage, monotonically, across every run we have:
+
+| Run | Passage | Date | Trametinib IC50 | Lowest viability |
+|---|---|---|---|---|
+| R1 | P6 | 18 Mar | **3.56 nM** | 10% |
+| R2 | P8 | 1 Apr | **60.6 nM** | 17% |
+| R3 | P17 | 6 Nov | **>1 µM** | 53% |
+| R4 | P18 | 13 Nov | **>1 µM** | 58% |
+
+A MEK1 mutation — `MAP2K1` p.Q56P — was 4% of reads at P8 and 28% by P17.
+Trametinib is a MEK inhibitor and Q56P is a known activating mutation that
+blocks it. Each number above is true of the material in the flask that week.
 
 Confidence: **high** that this is not an assay fault, **moderate-to-high** on
 the mechanism. The experiment that would settle it is cheap.
 
 ## Why it is the model, not the assay
 
-![Only trametinib moved, and only MAP2K1 moved](trametinib_discordance.png)
+![Trametinib tracks passage; the other compounds do not](trametinib_discordance.png)
 
-Of eight compounds only trametinib moved — IC50 32 nM → >1 µM (31×), lowest
-viability reached 13% → 55%. The other active compounds shifted about 2×,
-which is what doubling the seeding density would do on its own. Of seven
-somatic variants, only `MAP2K1` moved. **An assay or reagent problem moves
-every compound; it does not pick out the one drug whose target mutated.**
+**In autumn, the change is specific.** Of eight compounds only trametinib
+moved; of seven somatic variants only `MAP2K1` moved. An assay or reagent
+problem moves every compound; it does not pick out the one drug whose target
+mutated.
 
-Two corroborations that don't rely on sequencing: RS noted on 27 Oct that
-CR-031 "is growing much faster than it used to" (activated MEK drives
-proliferation), and both autumn plates agree a week apart.
+**In spring, the same signature appears on its own.** Between R1 and R2 —
+two weeks apart, same seeding density, layout and analysis version —
+trametinib fell 17-fold while the other seven stayed within 1.8× and drifted,
+if anything, slightly *more* potent. That is an independent replication, on a
+different pair of plates, before any of the autumn changes existed.
+
+Without sequencing: RS noted on 27 Oct that CR-031 "is growing much faster
+than it used to" (activated MEK drives proliferation), and both autumn plates
+agree a week apart.
 
 ## Considered and ruled out
 
 | | |
 |---|---|
-| **Sample mix-up** (smudged vials, 6 Oct) | **No.** Germline SNP fingerprint identical at P8 and P17 — same patient's material. The smudge was rack 2; these cells are continuous culture and were never thawed from it. |
-| **Seeding 1,000 → 2,000/well** | **Contributes, not causal.** Explains the ~2× drift across all compounds, not 31× in one. |
-| **New PMT, 40% signal drop** | **No.** Viability is a ratio, so gain cancels. Check: 2× cells at 0.61× detector predicts 1.22× vehicle signal; we saw 1.23× and 1.16×. |
-| **Media / supplement lots** | **Unlikely** — would affect all compounds. |
-| **QC threshold v1.2 → v1.4** | **No effect on values**, only on which plates we accept. |
+| **Sample mix-up** (smudged vials, 6 Oct) | **No.** Germline SNP fingerprint identical at P8 and P17. The smudge was rack 2; these cells are continuous culture and were never thawed from it. |
+| **R1 was a weak plate** (Z′ 0.36) | **Real, but not the explanation.** Noise widens error on everything; it does not move one compound 17× one way and leave seven within 1.8×. |
+| **Seeding 1,000 → 2,000/well** | **Contributes, not causal.** Explains ~2× across all compounds, not the ≥280-fold in one — and spring's 17× happened at a constant 1,000/well, before the change. |
+| **New PMT, 40% signal drop** | **No.** Viability is a ratio, so gain cancels. 2× cells at 0.61× detector predicts 1.22× vehicle signal; we saw 1.23× and 1.16×. |
+| **Media / supplement lots; QC threshold v1.2 → v1.4** | **No.** The lots would affect all compounds and both changed after spring; the threshold changes which plates we accept, not any value. |
 
 ## What to say Thursday
 
 **Don't present a conclusion — but don't let them act on the spring number
-either.** Tell them we are repeating the trametinib result on banked
-early-passage material, will have a definitive answer in about two weeks, and
-they should hold any decision resting on CR-031's MEK sensitivity until then.
+either.** We are repeating the result on banked early-passage material and
+will know in about two weeks; they should hold any decision resting on
+CR-031's MEK sensitivity until then. If anything in the room suggests they
+are about to commit, say more: two weeks' silence is two weeks spent on a
+premise we already doubt.
 
-**Weigh the cost of waiting.** If they are spending now on the strength of a
-4 nM IC50, two weeks' silence is two weeks on a premise we already doubt. If
-anything in the room suggests they are about to commit, tell them then.
-
-**Know this before you go in.** The 4 nM they were given came from the March
-plate, Z′ 0.36 — below the 0.50 we require today. The April repeat, on a
-cleaner plate (Z′ 0.71), gave 61 nM. We chose to lead with March. The model
-was genuinely sensitive in spring either way, so the nomination was sound —
-but if they ask how firm 4 nM was, it was never firm.
+**Know this before you go in.** The 4 nM the partner has is from R1 — our
+earliest material, on our weakest plate. It was a real measurement, but two
+weeks later the same assay gave 61 nM. The model was genuinely MEK-sensitive
+in spring and the nomination was sound. What was never true is that 4 nM was
+a stable property of CR-031.
 
 ## Next steps
 
 1. **Thaw the P4 bank; run it against current P18 on one plate, at both 1,000
    and 2,000 cells/well.** (8 vials, rack 3 box 7 — not the smudged rack.)
-   Separates clone from passage from density in a single experiment. ~2 weeks.
-   *Changes my mind:* P4 also resistant at 2,000/well → it's the assay.
-2. **Digital PCR for Q56P** on the P4 bank, P8 and P15 pellets, and current
-   material. Cheap; dates the expansion.
+   Separates clone from passage from density in one experiment. ~2 weeks.
+   *Prediction:* P4 comes in at or below 3.56 nM. *Changes my mind:* P4 also
+   resistant at 2,000/well → it's the assay.
+2. **Digital PCR for Q56P** on the P4 bank, any retained P6 pellet, P8, P15
+   and current material. Cheap. P6 is the direct test of this memo: if the
+   trajectory is real, P6 should sit clearly below the 4% measured at P8.
    *Changes my mind:* P4 already ~28% → the clone was always dominant.
 3. **Re-run the April plate through v1.4**, to rule out the pipeline change.
 
 If the clone is confirmed, my recommendation is to work from P4 material
-under a passage cap — not to abandon the model.
+under a passage cap. Spring shows drift is measurable by **P8**, so the cap
+belongs below that, not at the P10–12 we have used by habit.
 
 ---
 

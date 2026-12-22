@@ -25,9 +25,13 @@ constructing the same list by hand.
 What jumped out of `run_history.csv` immediately:
 
 - Spring is internally inconsistent. R1 trametinib 3.56 nM, R2 60.6 nM. A
-  17-fold spread between two runs two weeks apart, same passage range, same
+  17-fold spread between two runs two weeks apart, same seeding density, same
   layout. That alone made me suspicious of the headline number before I knew
   anything about MEK.
+- **R1 and R2 are not the same passage.** R1 is P6, R2 is P8. I first wrote
+  this up as "same passage range", which was wrong and mattered: it is the
+  difference between two measurements of one thing and two measurements of
+  two things. See "What the spring pair actually shows" below.
 - R1's Z′ is 0.36, passing only because analysis v1.2 used a 0.3 threshold.
   Under v1.4 (0.5) it would fail. **The most extreme sensitive result sits on
   the weakest plate.** That is a classic shape and I half-expected the whole
@@ -45,8 +49,53 @@ basis to. So spring sensitivity is real even discounting R1. The question
 became *why did real sensitivity disappear*, not *was it ever there*.
 
 I kept the R1/Z′ finding anyway, because it changes what Ana should say about
-the 4 nM figure specifically, which is the number the partner has. That is a
-separate issue from the main one and the memo keeps them separate.
+the 4 nM figure specifically, which is the number the partner has.
+
+### What the spring pair actually shows
+
+Coming back to it, I had the R1/R2 comparison wrong in a way that changed the
+memo. They are not two shots at the same material: R1 is P6, R2 is P8, two
+passages and fourteen days apart. So the 17-fold gap is not a measurement
+spread needing an explanation — it is a second observation of the same
+drift, caught early.
+
+What makes that more than a guess is the specificity, which reproduces the
+autumn signature on a different pair of plates:
+
+| Compound | R1 (P6) | R2 (P8) | Change |
+|---|---|---|---|
+| **trametinib** | 3.56 nM | 60.6 nM | **17× weaker** |
+| oxaliplatin | 8.01 µM | 4.59 µM | 1.75× stronger |
+| gemcitabine | 30.4 nM | 23.2 nM | 1.31× stronger |
+| 5-FU | 18.7 µM | 15.0 µM | 1.25× stronger |
+| paclitaxel | 7.01 nM | 8.35 nM | 1.19× weaker |
+| olaparib, osimertinib, sotorasib | censored | censored | unchanged |
+
+Seven compounds within 1.8×, drifting if anything toward *more* potent, and
+one moving 17× the other way. Seeding density, layout and analysis version
+are all constant across the pair, so none of the autumn confounds apply.
+
+This also retires the plate-quality explanation I had been carrying. Z′ 0.36
+is a real weakness of R1 and worth telling Ana about, but it cannot be what
+produced the gap: noise widens error on every compound at once, it does not
+select one and move it one way. Both numbers are probably right.
+
+So the trajectory is monotonic rather than a step between seasons —
+3.56 nM (P6) → 60.6 nM (P8) → >1 µM (P17, P18) — and the clone was expanding
+while the spring work was still running. That is now the memo's headline.
+
+### Two variants left out of the figure
+
+Only variants seen at both timepoints are plotted, because the panel is about
+change and one observation cannot show any. That drops ARID1A (P17 only,
+1 alt read at 40×) and NOTCH1 (P8 only, 3 alt reads at 150×, VAF 2%). Neither
+is callable with any confidence.
+
+NOTCH1 is the more interesting of the two: a 2% subclone at P8 that is absent
+at P17. If real, it is a second clone dynamic — something lost while MAP2K1
+was being selected. At three reads I would not say more than that, and it
+does not bear on the trametinib question either way, but it is worth a
+targeted look if we sequence the P4 bank.
 
 ## Confound inventory
 
