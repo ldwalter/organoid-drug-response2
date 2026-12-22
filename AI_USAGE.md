@@ -28,6 +28,7 @@ it rewritten until I could.
 | App | Mostly AI | The architecture decision is mine: the pipeline rebuilds its database every run, so technician input lives in a separate append-only store, and edits re-run the pipeline's own functions rather than a parallel implementation. |
 | Tests | Mixed | AI wrote the bulk. Several assertions are values I computed by hand from the raw files first (below), and a few tests exist because I asked "what would catch it if this were wrong?" |
 | SQL | Mostly AI | I set the interpretation of each question and insisted the queries be generic rather than hard-coding the specific bad identifiers I had found. |
+| Open problem (Challenge 3) | Mixed | AI did the cross-file reading and drafted the memo and figure. The conclusion is mine twice over: one question I asked about the data changed what the memo concludes (below), and I set the final confidence, cutting its claim back to what the evidence supports. |
 
 ## Where the AI was wrong
 
@@ -95,6 +96,37 @@ Three more, briefly:
   printed exactly which combinations still failed. Re-running only the original
   tests would have shown the same count and taught me nothing.
 
+- **It told me the two spring runs were the same passage, and built the
+  memo's explanation on top of that.** R1 and R2 disagree 17-fold on
+  trametinib — 3.56 nM against 60.6 nM — and the draft explained the gap as
+  plate quality: R1's Z′ is 0.36, below the 0.50 we would require today, so
+  the cleaner plate's 61 nM was the better number. Its working notes
+  described the pair as "same passage range". They are not. R1 is **P6** and
+  R2 is **P8**, two passages and fourteen days apart.
+
+  I asked the question directly — were these the same cells? — and the answer
+  changed what the memo concludes. The 17-fold gap is not measurement spread
+  needing to be explained away; it carries the same signature as the
+  spring-to-autumn change, on a different pair of plates, at constant seeding
+  density and before any of the autumn confounds existed: trametinib moves
+  17×, the other seven compounds stay within 1.8×. So the picture is a
+  monotonic trajectory rather than a step between seasons, and plate quality
+  is now listed as ruled out — noise widens error on every compound at once,
+  it does not select one and move it one way.
+
+  Two faults of the same kind followed from it. The figure averaged R1 and R2
+  into a single "Spring" point, which would have made the memo's own headline
+  invisible in the figure meant to support it. And it drew eight somatic
+  variants while the text claimed seven, the extra being a NOTCH1 call of
+  three reads present at one timepoint only, which rendered as an unlabelled
+  orphan point.
+
+  It also pitched the conclusion too strongly, writing that the model "was
+  already changing while the spring work was running". There is no sequencing
+  before P8, so that is inferred from the drug response — and inferring a
+  mutation's frequency from a dose-response curve is circular. I had it cut
+  back to what the data supports, with the direct test named as a next step.
+
 The pattern across all of these: the AI is reliable at producing code that
 runs and unreliable at noticing when a plausible number is wrong. Every check
 in this repo that compares a computed value against the raw data exists
@@ -102,6 +134,13 @@ because of that. The arm64 episode adds a second pattern worth naming — it
 reaches for a fix at the level of the symptom, and will write a confident
 justification for it. The guard that worked was making it test its claim
 across cases rather than argue for it.
+
+The open problem adds a third, and the one I would most want to carry
+forward: it does not go back and check its own premises. It had read the
+passage numbers — they are a column in the file it was analysing — and still
+wrote "same passage range", then reasoned carefully from it to a conclusion I
+would have sent. No amount of further reasoning on top would have caught
+that. One plain factual question about the data did.
 
 ## What I verified by hand
 
