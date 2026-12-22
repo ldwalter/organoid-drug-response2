@@ -90,32 +90,44 @@ d <- rbind(ic50, vaf)
 d$panel <- factor(d$panel, levels = c("IC50 (uM, log scale)",
                                       "Variant allele frequency (%, log scale)"))
 
-# Label only the right-hand end of each panel, which is a different passage in
-# each (P18 on the left, P17 on the right). On the left, label trametinib
-# alone: the other seven carry their meaning as an undifferentiated flat mass,
-# and naming them collides olaparib with sotorasib for no gain. On the right,
-# the genes are well separated and each is worth being able to name.
+# Label the right-hand end of every line, in both panels -- a different
+# passage in each (P18 on the left, P17 on the right). An earlier version
+# named trametinib alone on the left, on the grounds that the other seven
+# read as an undifferentiated mass. On a log IC50 axis they no longer do:
+# they sit at distinct potencies a reader may well want to identify, and
+# leaving them anonymous invites the question of what is being hidden.
 last_x <- function(df) df[df$x == max(as.integer(df$x)) |
                             as.integer(df$x) == max(as.integer(df$x)), ]
 lab <- do.call(rbind, lapply(split(d, d$panel), last_x))
-lab <- lab[lab$highlight | lab$panel == levels(d$panel)[2], ]
 
-# Push apart labels that would overlap. APC (49%) and KRAS (46%) are three
-# points apart on a log axis and collide outright; rather than nudge those two
-# by name, which breaks the moment the data changes, separate any pair closer
-# than MIN_LABEL_GAP log units. Works upward from the lowest label so the
-# pushes accumulate instead of fighting each other. Only the drawn position
-# moves -- the point itself stays on its true value.
-MIN_LABEL_GAP <- 0.055
+# Push apart labels that would overlap, of which there are now two cases:
+# APC (49%) and KRAS (46%) on the right, and osimertinib and trametinib on
+# the left, which are not merely close but identical -- both censored at
+# exactly 1 uM. Rather than nudge pairs by name, which breaks the moment the
+# data changes, separate any pair closer than MIN_LABEL_GAP log units.
+# Works upward from the lowest label so the pushes accumulate instead of
+# fighting each other. Only the drawn position moves -- the point itself
+# stays on its true value.
+#
+# Ties are ordered highlighted-first so the pushed label is the grey one:
+# trametinib is the line the reader is being asked to follow, and it should
+# sit on its own value.
+# The gap is a fraction of each panel's own y range, not a fixed number of
+# log units. The panels differ by about fourfold in how many log units they
+# span -- IC50 covers 0.0036 to 43 uM, VAF only 10% to 93% -- so one absolute
+# gap is legible on the right and invisible on the left. A fixed 0.055 left
+# osimertinib and trametinib still overlapping.
+LABEL_GAP_FRACTION <- 0.05
 lab$label_y <- lab$value
 for (pn in levels(lab$panel)) {
   i <- which(lab$panel == pn)
-  i <- i[order(lab$label_y[i])]
+  i <- i[order(lab$label_y[i], !lab$highlight[i])]
+  min_gap <- LABEL_GAP_FRACTION * diff(range(log10(d$value[d$panel == pn])))
   if (length(i) > 1) {
     for (j in seq_along(i)[-1]) {
       gap <- log10(lab$label_y[i[j]]) - log10(lab$label_y[i[j - 1]])
-      if (gap < MIN_LABEL_GAP) {
-        lab$label_y[i[j]] <- 10^(log10(lab$label_y[i[j - 1]]) + MIN_LABEL_GAP)
+      if (gap < min_gap) {
+        lab$label_y[i[j]] <- 10^(log10(lab$label_y[i[j - 1]]) + min_gap)
       }
     }
   }
@@ -139,7 +151,7 @@ p <- ggplot(d, aes(x = x, y = value, group = key)) +
   scale_linewidth_manual(values = c("TRUE" = 1.1, "FALSE" = 0.5),
                          guide = "none") +
   scale_size_manual(values = c("TRUE" = 3, "FALSE" = 1.8), guide = "none") +
-  scale_x_discrete(expand = expansion(mult = c(0.12, 0.34)), drop = TRUE) +
+  scale_x_discrete(expand = expansion(mult = c(0.12, 0.42)), drop = TRUE) +
   scale_y_log10() +
   labs(
     title = "ORG-CR-031: trametinib tracks passage; nothing else does",
