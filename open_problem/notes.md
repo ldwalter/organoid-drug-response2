@@ -55,9 +55,10 @@ the 4 nM figure specifically, which is the number the partner has.
 
 Coming back to it, I had the R1/R2 comparison wrong in a way that changed the
 memo. They are not two shots at the same material: R1 is P6, R2 is P8, two
-passages and fourteen days apart. So the 17-fold gap is not a measurement
-spread needing an explanation — it is a second observation of the same
-drift, caught early.
+passages and fourteen days apart. So the 17-fold gap need not be measurement
+spread at all — it may be a second observation of the same drift, caught
+early. That is a suspicion, not a result: see the caveat at the end of this
+section.
 
 What makes that more than a guess is the specificity, which reproduces the
 autumn signature on a different pair of plates:
@@ -80,9 +81,20 @@ is a real weakness of R1 and worth telling Ana about, but it cannot be what
 produced the gap: noise widens error on every compound at once, it does not
 select one and move it one way. Both numbers are probably right.
 
-So the trajectory is monotonic rather than a step between seasons —
-3.56 nM (P6) → 60.6 nM (P8) → >1 µM (P17, P18) — and the clone was expanding
-while the spring work was still running. That is now the memo's headline.
+So the trajectory is monotonic rather than a step between seasons:
+3.56 nM (P6) → 60.6 nM (P8) → >1 µM (P17, P18). That much is measured, and it
+is now the memo's headline.
+
+**What is not measured.** That the *clone* was expanding during spring is
+inference, not observation. There is no sequencing before P8, so the only
+evidence for it at R1 is the drug response itself, and reading a VAF back out
+of an IC50 is exactly the kind of circularity I would challenge in someone
+else's write-up. The honest statement is that the spring pair is consistent
+with the clonal explanation and hard to explain otherwise — not that it
+demonstrates it. dPCR on a retained P6 pellet settles it directly, which is
+why that is next step 2 and why the memo says "suspect" rather than "did".
+If P6 comes back at 4% like P8, the spring gap needs a different explanation
+and the plate-quality reading comes back into play.
 
 ### Two variants left out of the figure
 

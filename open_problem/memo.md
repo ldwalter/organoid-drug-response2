@@ -4,8 +4,9 @@
 
 ## Short answer
 
-**Both results are right. The model changed between them — and it was already
-changing while the spring work was running.**
+**Both results are probably right. We suspect the model changed between them,
+and that it had begun changing between the two spring runs — step 2 below is
+how we check that.**
 
 Trametinib potency tracks passage, monotonically, across every run we have:
 
@@ -21,9 +22,11 @@ Trametinib is a MEK inhibitor and Q56P is a known activating mutation that
 blocks it. Each number above is true of the material in the flask that week.
 
 Confidence: **high** that this is not an assay fault, **moderate-to-high** on
-the mechanism. The experiment that would settle it is cheap.
+the mechanism. The spring half is the softer claim: there is no
+sequencing before P8, so the clone's size at R1 is inferred from the
+drug response alone. The experiment that would settle it is cheap.
 
-## Why it is the model, not the assay
+## Why we think it is the model, not the assay
 
 ![Trametinib tracks passage; the other compounds do not](trametinib_discordance.png)
 
@@ -35,8 +38,9 @@ mutated.
 **In spring, the same signature appears on its own.** Between R1 and R2 —
 two weeks apart, same seeding density, layout and analysis version —
 trametinib fell 17-fold while the other seven stayed within 1.8× and drifted,
-if anything, slightly *more* potent. That is an independent replication, on a
-different pair of plates, before any of the autumn changes existed.
+if anything, slightly *more* potent. That is the same pattern, on a different
+pair of plates, before any of the autumn changes existed — which is why we
+think the drift had started by then, though we have not yet shown it.
 
 Without sequencing: RS noted on 27 Oct that CR-031 "is growing much faster
 than it used to" (activated MEK drives proliferation), and both autumn plates
